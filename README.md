@@ -34,3 +34,7 @@ Dann die angezeigte `http://localhost:…`-Adresse in Chrome oder Edge öffnen. 
 - `src/ui/` – React-Ansichten, Spielsitzung und Canvas-Darstellung
 
 Die Schnittstellen zwischen den Schichten stehen in [src/core/contracts.ts](src/core/contracts.ts).
+
+## Lizenz
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md) – Nutzung, Änderung und Weitergabe sind für nicht-kommerzielle Zwecke frei erlaubt (privat, Hobby, Lernen, Schulen, gemeinnützige Organisationen). Für kommerzielle Nutzung bitte vorher Kontakt aufnehmen.
