@@ -1,6 +1,6 @@
 // Canvas renderer for the game view. Runs on requestAnimationFrame, reads a GameFrame snapshot
 // each frame and never touches React.
-import { comboIntensity, emptyCombo, updateCombo, type Combo } from '../core/combo';
+import { comboIntensity, emptyCombo, notePhase, updateCombo, type Combo } from '../core/combo';
 import type { GameFrame } from '../core/contracts';
 import { emptyHandMeter, handMeterScore, updateHandMeter, type HandMeter } from '../core/handMeter';
 import {
@@ -346,14 +346,13 @@ function render(
 }
 
 /**
- * Strength 0..1 of the combo effects in this frame. It pulses on every beat while playing and
+ * Strength 0..1 of the combo effects in this frame. It pulses on every target note while playing and
  * stays at its steady glow during a count-in or a pause.
  */
 function comboPulse(combo: Combo | null, f: RenderFrame): number {
   if (!combo) return 0;
-  const playing = !f.paused && !f.countIn && f.position && f.timeline;
-  const beatPhase = playing ? (f.position!.frac * f.timeline!.beatsPerBar) % 1 : 1;
-  return comboIntensity(combo, beatPhase);
+  const playing = !f.paused && !f.countIn;
+  return comboIntensity(combo, playing ? notePhase(f.visibleNotes, f.now) : 1);
 }
 
 /** Combo level as a vertical bar at the right edge, filling up to the hit line, with the current run of perfect strokes. */

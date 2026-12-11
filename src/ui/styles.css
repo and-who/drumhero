@@ -133,49 +133,49 @@
   --game-glow: 8;
 }
 
-/* Pop: bubblegum daylight — candy pink and violet on a sugary pastel sky, round and bouncy. */
+/* Dark Pop: neon night out — hot pink and electric violet glowing on a midnight-plum sky, round and bouncy. */
 :root[data-theme='pop'] {
-  color-scheme: light;
-  --bg: #fff4fa;
+  color-scheme: dark;
+  --bg: #120a1f;
   --bg-image:
-    radial-gradient(circle at 12% 18%, rgba(255, 46, 147, 0.16), transparent 32%),
-    radial-gradient(circle at 88% 12%, rgba(123, 77, 255, 0.14), transparent 30%),
-    radial-gradient(circle at 70% 95%, rgba(255, 200, 40, 0.18), transparent 35%),
-    linear-gradient(180deg, #fff7fb 0%, #f7efff 100%);
-  --panel: rgba(255, 255, 255, 0.86);
-  --panel-raised: #fff0f7;
-  --panel-border: rgba(255, 46, 147, 0.18);
-  --border: #f0dcea;
-  --text: #2a1440;
-  --muted: #8a6f9e;
-  --accent: #ff2e93;
-  --accent-2: #7b4dff;
+    radial-gradient(circle at 12% 18%, rgba(255, 46, 147, 0.22), transparent 34%),
+    radial-gradient(circle at 88% 12%, rgba(123, 77, 255, 0.24), transparent 32%),
+    radial-gradient(circle at 70% 95%, rgba(255, 170, 60, 0.12), transparent 36%),
+    linear-gradient(180deg, #120a1f 0%, #1c0f30 100%);
+  --panel: rgba(30, 18, 48, 0.84);
+  --panel-raised: rgba(44, 26, 68, 0.92);
+  --panel-border: rgba(255, 46, 147, 0.3);
+  --border: rgba(214, 180, 255, 0.18);
+  --text: #fbefff;
+  --muted: #a990c4;
+  --accent: #ff3d9e;
+  --accent-2: #9d7bff;
   --accent-contrast: #ffffff;
   --primary-bg: linear-gradient(90deg, #ff2e93 0%, #ff7a45 100%);
   --primary-bg-hover: linear-gradient(90deg, #ff4aa3 0%, #ff8f5f 100%);
-  --input-bg: #ffffff;
-  --button-bg: #ffffff;
-  --perfect: #12b76a;
-  --good: #f59e0b;
-  --miss: #ef4444;
-  --tier-a: #7b4dff;
-  --hand-l: #2f80ff;
-  --hand-r: #ff2e93;
-  --hand-l-accent: #0b4fc2;
-  --hand-r-accent: #b5005e;
-  --hand-l-soft: rgba(47, 128, 255, 0.14);
-  --hand-r-soft: rgba(255, 46, 147, 0.14);
+  --input-bg: rgba(10, 5, 20, 0.6);
+  --button-bg: rgba(44, 26, 68, 0.85);
+  --perfect: #3ef0a0;
+  --good: #ffc23d;
+  --miss: #ff4d6a;
+  --tier-a: #9d7bff;
+  --hand-l: #4da3ff;
+  --hand-r: #ff3d9e;
+  --hand-l-accent: #b8dcff;
+  --hand-r-accent: #ffb3da;
+  --hand-l-soft: rgba(77, 163, 255, 0.18);
+  --hand-r-soft: rgba(255, 61, 158, 0.18);
   --cell-text-on-accent: #ffffff;
   --radius: 20px;
   --radius-sm: 12px;
-  --shadow: 0 10px 30px rgba(255, 46, 147, 0.12), 0 2px 6px rgba(123, 77, 255, 0.08);
-  --glow-text: none;
-  --glow-box: 0 6px 18px rgba(255, 46, 147, 0.35);
-  --glow-box-strong: 0 8px 26px rgba(255, 46, 147, 0.5);
-  --glow-soft: 0 4px 12px rgba(255, 46, 147, 0.2);
-  --glow-inset: none;
-  --glow-cell: 0px;
-  --glow-tier: 0px;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 46, 147, 0.08);
+  --glow-text: 0 0 12px rgba(255, 61, 158, 0.55);
+  --glow-box: 0 0 18px rgba(255, 61, 158, 0.45);
+  --glow-box-strong: 0 0 28px rgba(255, 61, 158, 0.75);
+  --glow-soft: 0 0 12px rgba(157, 123, 255, 0.35);
+  --glow-inset: inset 6px 0 14px -8px var(--accent);
+  --glow-cell: 12px;
+  --glow-tier: 22px;
   --font-ui: 'Fredoka', system-ui, sans-serif;
   --font-display: 'Fredoka', system-ui, sans-serif;
   --font-hero: 'Fredoka', system-ui, sans-serif;
@@ -186,16 +186,16 @@
   --heading-variant: normal;
   --h1-transform: none;
   --h1-spacing: 0.01em;
-  --brand-color: #ff2e93;
-  --game-bg-top: #fff2f8;
-  --game-bg-bottom: #efe4ff;
-  --game-horizon: rgba(123, 77, 255, 0.15);
-  --game-lane: rgba(255, 255, 255, 0.9);
-  --game-lane-border: #f3c9e2;
-  --game-hit-line: #2a1440;
+  --brand-color: #ff3d9e;
+  --game-bg-top: #120a1f;
+  --game-bg-bottom: #24123c;
+  --game-horizon: rgba(157, 123, 255, 0.28);
+  --game-lane: rgba(26, 14, 42, 0.85);
+  --game-lane-border: rgba(255, 61, 158, 0.4);
+  --game-hit-line: #ffffff;
   --game-note-text: #ffffff;
-  --game-accent-ring: #2a1440;
-  --game-glow: 0;
+  --game-accent-ring: #ffffff;
+  --game-glow: 12;
 }
 
 /* Indie: faded film at dusk — dusty plum, cream paper, mustard and sage, lowercase zine type. */
@@ -538,7 +538,7 @@ body {
 }
 
 .theme-option-pop .theme-swatch {
-  background: linear-gradient(135deg, #ff2e93 0%, #ff7a45 50%, #7b4dff 100%);
+  background: linear-gradient(135deg, #120a1f 0%, #120a1f 40%, #ff3d9e 40%, #ff3d9e 70%, #9d7bff 70%);
 }
 
 .theme-option-indie .theme-swatch {

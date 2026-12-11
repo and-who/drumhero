@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { comboIntensity, emptyCombo, updateCombo, type Combo } from './combo';
-import type { Grade } from './model';
+import { comboIntensity, emptyCombo, notePhase, updateCombo, type Combo } from './combo';
+import type { Grade, ScheduledNote } from './model';
 
 const play = (grades: Grade[], from: Combo = emptyCombo()) => grades.reduce(updateCombo, from);
 
@@ -33,7 +33,7 @@ describe('combo', () => {
     expect(updateCombo(emptyCombo(), 'miss').level).toBe(0);
   });
 
-  it('scales the effects with the level and pulses on the beat', () => {
+  it('scales the effects with the level and pulses on the note', () => {
     const half = play(Array(10).fill('perfect'));
     const full = play(Array(20).fill('perfect'));
     expect(comboIntensity(full, 0)).toBeCloseTo(1);
@@ -42,5 +42,18 @@ describe('combo', () => {
     expect(comboIntensity(full, 0.99)).toBeGreaterThan(0.3);
     // A couple of perfect strokes are not enough to start the effects.
     expect(comboIntensity(play(['perfect']), 0)).toBe(0);
+  });
+
+  it('measures the phase from the last due note to the next, at most one beat', () => {
+    const note = (index: number, time: number): ScheduledNote => ({ index, time, hand: 'R', accent: false, bar: 0, bpm: 60 });
+    const sixteenths = [note(0, 1), note(1, 1.25), note(2, 1.5)];
+    expect(notePhase(sixteenths, 0.9)).toBe(1);
+    expect(notePhase(sixteenths, 1)).toBe(0);
+    expect(notePhase(sixteenths, 1.125)).toBeCloseTo(0.5);
+    expect(notePhase(sixteenths, 1.25)).toBe(0);
+    // A rest of four beats: the pulse decays within one beat (60 BPM = 1 s).
+    const rest = [note(0, 1), note(1, 5)];
+    expect(notePhase(rest, 1.5)).toBeCloseTo(0.5);
+    expect(notePhase(rest, 3)).toBe(1);
   });
 });

@@ -6,7 +6,7 @@ import { loadTheme, saveTheme } from '../platform/storage';
 export const THEMES = [
   { id: 'techno', label: 'Techno' },
   { id: 'metal', label: 'Metal' },
-  { id: 'pop', label: 'Pop' },
+  { id: 'pop', label: 'Dark Pop' },
   { id: 'indie', label: 'Indie' },
   { id: 'jazz', label: 'Jazz' },
 ] as const;
