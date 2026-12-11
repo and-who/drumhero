@@ -50,6 +50,8 @@ Eingereicht: 2026-12-11
 | FR-08 | Marker auf den Lanes, wo das nächste Pattern beginnt | [.scratch/pattern-markers/spec.md](.scratch/pattern-markers/spec.md) |
 | FR-09 | Tempo-Messung unabhängig vom Pattern (live neben dem Combo-Meter und im Ergebnis) | [.scratch/tempo-measurement/spec.md](.scratch/tempo-measurement/spec.md) |
 | FR-11 | Combo-Sound: Mit steigender Combo baut sich ein Drone in langem Hall auf (zweite Stufe: Sitar auf der Quinte), die Schläge bekommen Hall | [.scratch/combo-sound/spec.md](.scratch/combo-sound/spec.md) |
+| FR-12 | Sound kommt vom Theme statt pro Pad (Schlag, Drone und Zupfton je Theme), Settings-Reset, Theme Indie entfällt | [.scratch/theme-sounds/spec.md](.scratch/theme-sounds/spec.md) |
+| FR-13 | Mobile- und Touch-Optimierung (Touch-Flächen für L und R, Layout für kleine Bildschirme) | [.scratch/mobile-touch/spec.md](.scratch/mobile-touch/spec.md) |
 
 ## Verworfen
 

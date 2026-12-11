@@ -2,7 +2,6 @@
 // Plain TypeScript, no React. The renderer pulls snapshots via getFrame().
 import type { GameFrame, IAudioEngine, InputAdapter, RawHit, SequencerOptions } from '../core/contracts';
 import { comboDrone, comboReverb, emptyCombo, updateCombo, type Combo } from '../core/combo';
-import { hitSoundFor } from '../core/hitSounds';
 import { Judge } from '../core/judge';
 import type {
   Grade,
@@ -105,8 +104,10 @@ export interface GameSessionOptions {
   onPausedChange?: (paused: boolean) => void;
 }
 
+/** Touch shares the keyboard calibration (the calibration view takes taps as keyboard input). */
 export function calibrationFor(settings: Settings, kind: InputKind): number {
-  return kind === 'mic' ? 0 : settings.calibrationMs[kind];
+  if (kind === 'mic') return 0;
+  return settings.calibrationMs[kind === 'touch' ? 'keyboard' : kind];
 }
 
 /** The input kind that produced most hits; the first adapter's kind if there were none. */
@@ -436,11 +437,7 @@ export class GameSession {
     if (this.state !== 'running' || !this.judge) return;
     const { audio, settings } = this.opts;
     // Sound first: latency matters more than anything else here.
-    audio.playHit(
-      raw.velocity !== null && raw.velocity >= 0.8,
-      hitSoundFor(settings.sounds, kind, raw.hand, raw.midiNote),
-      this.combo ? comboReverb(this.combo) : 0,
-    );
+    audio.playHit(raw.velocity !== null && raw.velocity >= 0.8, this.combo ? comboReverb(this.combo) : 0);
     const hit: Hit = {
       hand: raw.hand,
       time: audio.perfToAudioTime(raw.perfTimeMs) - calibrationFor(settings, kind) / 1000,

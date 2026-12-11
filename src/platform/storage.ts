@@ -7,7 +7,6 @@ import {
   type Settings,
   type Song,
 } from '../core/model';
-import { normalizeSounds } from '../core/hitSounds';
 import { migrateClickGrid } from '../core/clickGrid';
 import { migrateMidiSettings } from '../core/midiPads';
 import { migratePadNav } from '../core/padNav';
@@ -94,14 +93,18 @@ function deepMerge<T>(defaults: T, stored: unknown): T {
 export async function loadSettings(): Promise<Settings> {
   const db = await openDb();
   const stored = await req<unknown>(db.transaction(SETTINGS).objectStore(SETTINGS).get(SETTINGS));
-  const { clickSubdivision: _old, ...settings } = deepMerge(DEFAULT_SETTINGS, stored) as Settings & { clickSubdivision?: unknown };
-  // Older versions stored one pad per hand and a click subdivision flag.
+  const {
+    clickSubdivision: _oldGrid,
+    sounds: _oldSounds,
+    ...settings
+  } = deepMerge(DEFAULT_SETTINGS, stored) as Settings & { clickSubdivision?: unknown; sounds?: unknown };
+  // Older versions stored one pad per hand, a click subdivision flag and a sound per key and pad (v1).
   return {
     ...settings,
+    formatVersion: DEFAULT_SETTINGS.formatVersion,
     clickGrid: migrateClickGrid(stored),
     midi: migrateMidiSettings(isPlainObject(stored) ? stored.midi : undefined),
     padNav: migratePadNav(isPlainObject(stored) ? stored.padNav : undefined),
-    sounds: normalizeSounds(isPlainObject(stored) ? stored.sounds : undefined),
   };
 }
 

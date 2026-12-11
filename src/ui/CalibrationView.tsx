@@ -78,8 +78,18 @@ export function CalibrationView({ settings, audio, initialInput, onSaved, onBack
           e.preventDefault();
           taps.push(audio.perfToAudioTime(e.timeStamp));
         };
+        // Taps on a touch screen count too; touch shares the keyboard calibration.
+        const onTap = (e: PointerEvent) => {
+          if (e.pointerType !== 'touch') return;
+          e.preventDefault();
+          taps.push(audio.perfToAudioTime(e.timeStamp));
+        };
         window.addEventListener('keydown', onKey);
-        removeKey = () => window.removeEventListener('keydown', onKey);
+        window.addEventListener('pointerdown', onTap);
+        removeKey = () => {
+          window.removeEventListener('keydown', onKey);
+          window.removeEventListener('pointerdown', onTap);
+        };
       }
     } catch (err) {
       removeKey();
@@ -160,7 +170,7 @@ export function CalibrationView({ settings, audio, initialInput, onSaved, onBack
             setPhase({ name: 'idle' });
           }}
         >
-          <option value="keyboard">Keyboard (any key)</option>
+          <option value="keyboard">Keyboard or touch (any key or tap)</option>
           <option value="midi">MIDI (any pad)</option>
         </select>
       </label>

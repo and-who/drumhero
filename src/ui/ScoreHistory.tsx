@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { HISTORY_LENGTH, highscore, recentScores, type ScoreEntry } from '../core/scores';
+import { TIER_MIN } from '../core/summary';
 
 // SVG coordinates; the chart scales with its container.
 const W = 640;
@@ -7,7 +8,9 @@ const H = 200;
 const PAD = { top: 14, right: 16, bottom: 26, left: 40 };
 const PLOT_W = W - PAD.left - PAD.right;
 const PLOT_H = H - PAD.top - PAD.bottom;
-const GRID = [0, 25, 50, 75, 100];
+// Grid lines at the tier boundaries; the log scale leaves enough room between them.
+const GRID = [0, 50, 80, 90, 95, 100];
+const LOG_RANGE = Math.log(101);
 
 export function bpmText(e: ScoreEntry): string {
   const start = Math.round(e.startBpm);
@@ -30,7 +33,8 @@ export function ScoreHistory({ entries }: { entries: readonly ScoreEntry[] }) {
   // Points are spread over the full width once there are HISTORY_LENGTH attempts; fewer stay left-aligned.
   const step = PLOT_W / (HISTORY_LENGTH - 1);
   const x = (i: number) => PAD.left + i * step;
-  const y = (acc: number) => PAD.top + PLOT_H * (1 - acc / 100);
+  // Log scale on the distance to 100 %, so the upper range gets most of the height (95 % sits at ~39 %).
+  const y = (acc: number) => PAD.top + PLOT_H * (Math.log(101 - Math.min(100, Math.max(0, acc))) / LOG_RANGE);
   const line = recent.map((e, i) => `${i === 0 ? 'M' : 'L'}${x(i)},${y(e.accuracy)}`).join(' ');
   const hovered = hover === null ? null : recent[hover];
 
@@ -60,6 +64,20 @@ export function ScoreHistory({ entries }: { entries: readonly ScoreEntry[] }) {
           aria-label={`Accuracy of the last ${recent.length} attempts, from ${recent[0].accuracy.toFixed(1)} % to ${recent.at(-1)!.accuracy.toFixed(1)} %. Highscore ${best.accuracy.toFixed(1)} %.`}
           onMouseLeave={() => setHover(null)}
         >
+          {/* Tier bands behind the grid, so the reached tier is visible at a glance. */}
+          {TIER_MIN.map((t, i) => {
+            const top = i === 0 ? 100 : TIER_MIN[i - 1].min;
+            return (
+              <rect
+                key={t.tier}
+                className={`score-band tier-fill-${t.tier}`}
+                x={PAD.left}
+                y={y(top)}
+                width={PLOT_W}
+                height={y(t.min) - y(top)}
+              />
+            );
+          })}
           {GRID.map((g) => (
             <g key={g}>
               <line className="score-grid" x1={PAD.left} x2={W - PAD.right} y1={y(g)} y2={y(g)} />

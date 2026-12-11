@@ -1,17 +1,23 @@
 // Visual themes. Each theme is a set of CSS custom properties in styles.css, selected via
-// <html data-theme="…">. The canvas renderer reads the same properties (see readGameTheme).
+// <html data-theme="…">. The canvas renderer reads the same properties (see readGameTheme). The
+// theme also sets the sounds (see platform/themeSounds.ts).
+import type { ThemeId } from '../core/model';
 import { loadTheme, saveTheme } from '../platform/storage';
 
+export type { ThemeId };
+
 // One theme per music genre.
-export const THEMES = [
+export const THEMES: ReadonlyArray<{ id: ThemeId; label: string }> = [
   { id: 'techno', label: 'Techno' },
   { id: 'metal', label: 'Metal' },
   { id: 'pop', label: 'Dark Pop' },
-  { id: 'indie', label: 'Indie' },
   { id: 'jazz', label: 'Jazz' },
-] as const;
-
-export type ThemeId = (typeof THEMES)[number]['id'];
+  { id: 'psychedelic', label: 'Psychedelic' },
+  { id: 'synthwave', label: 'Synthwave' },
+  { id: 'reggae', label: 'Reggae' },
+  { id: 'punk', label: 'Punk' },
+  { id: 'chiptune', label: 'Chiptune' },
+];
 
 const DEFAULT_THEME: ThemeId = 'techno';
 
@@ -20,6 +26,7 @@ const LEGACY_THEMES: Record<string, ThemeId> = {
   vice: 'techno',
   atelier: 'jazz',
   acoustic: 'jazz',
+  indie: 'pop',
 };
 
 function isThemeId(v: unknown): v is ThemeId {

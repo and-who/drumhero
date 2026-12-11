@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react';
 import { CLICK_GRIDS, CLICK_GRID_LABEL } from '../core/clickGrid';
 import { gmDrumName } from '../core/midiPads';
-import type { ClickGrid, Settings } from '../core/model';
+import { DEFAULT_SETTINGS, type ClickGrid, type Settings } from '../core/model';
 import { NAV_ACTIONS, NAV_LABEL, NAV_SYMBOL, isPadNavConfigured } from '../core/padNav';
 import type { AudioEngine } from '../platform/audio';
 import { isMidiSupported, listMidiInputs } from '../platform/midi';
 import { saveSettings } from '../platform/storage';
+import { useConfirm } from './ConfirmDialog';
 import { MidiPadsView } from './MidiPadsView';
-import { SoundSelect } from './SoundSelect';
 
 interface Props {
   settings: Settings;
-  /** For playing a stroke sound when it is chosen. */
+  /** Plays the stroke sound while testing MIDI pads. */
   audio: AudioEngine;
   onSaved: (s: Settings) => void;
   onCancel: () => void;
@@ -60,6 +60,7 @@ export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
   const [midiInputs, setMidiInputs] = useState<Array<{ id: string; name: string }> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const confirm = useConfirm();
 
   let midiOk = false;
   try {
@@ -89,11 +90,9 @@ export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
       .catch((err: unknown) => setError(`MIDI: ${String(err)}`));
   };
 
-  const save = async () => {
+  const store = async (next: Settings) => {
     setSaving(true);
     setError(null);
-    // Volumes are set live in the header, so keep their current values instead of the draft's.
-    const next: Settings = { ...draft, volumes: settings.volumes };
     try {
       await saveSettings(next);
       onSaved(next);
@@ -101,6 +100,18 @@ export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
       setError(`Could not save: ${String(err)}`);
       setSaving(false);
     }
+  };
+
+  // Volumes are set live in the header, so keep their current values instead of the draft's.
+  const save = () => store({ ...draft, volumes: settings.volumes });
+
+  // Saves the defaults right away (also the volumes); scores, patterns and songs live elsewhere.
+  const reset = async () => {
+    const ok = await confirm(
+      'Reset all settings to their defaults? Keys, MIDI pads, navigation pads, volumes, timing and calibration are reset. Your scores, patterns and songs stay.',
+      { confirmLabel: 'Reset', danger: true },
+    );
+    if (ok) await store(structuredClone(DEFAULT_SETTINGS));
   };
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => setDraft((d) => ({ ...d, [key]: value }));
@@ -127,11 +138,9 @@ export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
         <MidiPadsView
           midi={draft.midi}
           padNav={draft.padNav}
-          sounds={draft.sounds}
           audio={audio}
           inputName={inputName}
           onChange={(midi) => setDraft((d) => ({ ...d, midi }))}
-          onSoundsChange={(sounds) => setDraft((d) => ({ ...d, sounds }))}
           onPadNavChange={(padNav) => setDraft((d) => ({ ...d, padNav }))}
           onBack={() => setPadsOpen(false)}
         />
@@ -143,31 +152,19 @@ export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
   return (
     <div className="panel panel-wide">
       <h1>Settings</h1>
-      <p className="muted">Input, sound, timing and tempo. Changes apply after saving. Keyboard and MIDI are always both active.</p>
+      <p className="muted">Input, sound, timing and tempo. Changes apply after saving. Keyboard, MIDI and touch are always all active.</p>
 
       <div className="settings-grid">
         <section className="settings-section">
           <h2>Keyboard</h2>
-          {(['left', 'right'] as const).map((side) => {
-            const soundKey = side === 'left' ? 'keyboardLeft' : 'keyboardRight';
-            const label = side === 'left' ? 'Left hand' : 'Right hand';
-            return (
-              <div className="field" key={side}>
-                <span>{label}</span>
-                <span className="inline">
-                  <button onClick={() => setCapturing(side)}>
-                    {capturing === side ? 'Press a key… (Esc cancels)' : draft.keys[side]}
-                  </button>
-                  <SoundSelect
-                    value={draft.sounds[soundKey]}
-                    label={`Sound of the ${label.toLowerCase()} key`}
-                    audio={audio}
-                    onChange={(sound) => set('sounds', { ...draft.sounds, [soundKey]: sound })}
-                  />
-                </span>
-              </div>
-            );
-          })}
+          {(['left', 'right'] as const).map((side) => (
+            <div className="field" key={side}>
+              <span>{side === 'left' ? 'Left hand' : 'Right hand'}</span>
+              <button onClick={() => setCapturing(side)}>
+                {capturing === side ? 'Press a key… (Esc cancels)' : draft.keys[side]}
+              </button>
+            </div>
+          ))}
         </section>
         <section className="settings-section">
           <h2>MIDI</h2>
@@ -227,8 +224,8 @@ export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
         <section className="settings-section">
           <h2>Sound</h2>
           <p className="muted">
-            Volumes are set in the header bar. Each key and MIDI pad plays its own stroke sound (set next to
-            the keys and under “Test &amp; assign pads”). Turn up “Preview” to hear every note when it is due.
+            Volumes are set in the header bar. The stroke sound and the combo drone come with the theme (top
+            right). Turn up “Preview” to hear every note when it is due.
           </p>
           <label className="field">
             <span>Click</span>
@@ -276,8 +273,17 @@ export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
         </section>
         <section className="settings-section">
           <h2>Calibration</h2>
-          <NumberField label="Keyboard offset" unit="ms" value={draft.calibrationMs.keyboard} onChange={(v) => set('calibrationMs', { ...draft.calibrationMs, keyboard: v })} />
+          <NumberField label="Keyboard / touch offset" unit="ms" value={draft.calibrationMs.keyboard} onChange={(v) => set('calibrationMs', { ...draft.calibrationMs, keyboard: v })} />
           <NumberField label="MIDI offset" unit="ms" value={draft.calibrationMs.midi} onChange={(v) => set('calibrationMs', { ...draft.calibrationMs, midi: v })} />
+        </section>
+        <section className="settings-section">
+          <h2>Reset</h2>
+          <p className="muted">Puts every setting back to its default. Scores, patterns and songs are kept.</p>
+          <div className="buttons">
+            <button className="danger" disabled={saving} onClick={reset}>
+              Reset settings
+            </button>
+          </div>
         </section>
       </div>
 

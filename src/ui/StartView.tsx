@@ -189,6 +189,8 @@ export function StartView(props: Props) {
   const confirm = useConfirm();
   const [bpmText, setBpmText] = useState(String(config.bpm));
   const midiOk = midiAvailable();
+  // Touch pads are shown in the game on touch screens only (see styles.css).
+  const touchOk = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
   const bpm = Number(bpmText);
   const bpmValid = Number.isFinite(bpm) && bpm >= MIN_BPM && bpm <= MAX_BPM;
   const builtIn = RUDIMENTS.find((p) => p.id === config.patternId);
@@ -417,7 +419,7 @@ export function StartView(props: Props) {
           <div className="control">
             <span className="control-label">Input</span>
             <span className="input-info" title={midiOk ? 'Keyboard and MIDI pads are both active' : 'Web MIDI is not supported in this browser'}>
-              {midiOk ? 'Keyboard + MIDI' : 'Keyboard'}
+              {[touchOk ? 'Touch' : 'Keyboard', ...(midiOk ? ['MIDI'] : [])].join(' + ')}
             </span>
           </div>
         </div>

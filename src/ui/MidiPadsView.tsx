@@ -1,10 +1,9 @@
 // MIDI pad test and assignment: lists the pads, shows every hit with its velocity live, and lets
 // the player assign any number of pads to the left or right hand (by clicking or by learning) and
-// pads to the UI navigation actions (by choosing or with a step-by-step learn). Pad sounds are chosen
-// per pad, learned (every hit pad gets the chosen sound) or set for all pads at once.
+// pads to the UI navigation actions (by choosing or with a step-by-step learn). Every pad plays the
+// theme's stroke sound.
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_HIT_SOUND, HIT_SOUNDS, padSound, setPadSound, setPadSounds, type SoundConfig } from '../core/hitSounds';
-import type { Hand, HitSound } from '../core/model';
+import type { Hand } from '../core/model';
 import { assignPad, gmDrumName, isHandAware, padSide, type MidiConfig } from '../core/midiPads';
 import {
   NAV_ACTIONS,
@@ -20,27 +19,21 @@ import {
 import type { AudioEngine } from '../platform/audio';
 import { monitorPads, type PadHit } from '../platform/midi';
 import { useSuspendPadNav } from './padNav';
-import { SoundSelect } from './SoundSelect';
 
 interface Props {
   midi: MidiConfig;
   padNav: PadNavConfig;
-  sounds: SoundConfig;
-  /** Plays each pad's sound while testing. */
+  /** Plays the stroke sound on every pad hit while testing. */
   audio: AudioEngine;
   /** Name of the selected input device, or null for all inputs. */
   inputName: string | null;
   onChange: (midi: MidiConfig) => void;
-  onSoundsChange: (sounds: SoundConfig) => void;
   onPadNavChange: (padNav: PadNavConfig) => void;
   onBack: () => void;
 }
 
-/**
- * Learning pads for a hand or a sound (every hit pad is added) or the navigation actions one after
- * another.
- */
-type Learn = { kind: 'hand'; hand: Hand } | { kind: 'sound'; sound: HitSound } | { kind: 'nav'; step: number };
+/** Learning pads for a hand (every hit pad is added) or the navigation actions one after another. */
+type Learn = { kind: 'hand'; hand: Hand } | { kind: 'nav'; step: number };
 
 /** Hits right after a navigation learn step are retriggers of the same stroke, not the next pad. */
 const NAV_LEARN_PAUSE_MS = 400;
@@ -65,32 +58,25 @@ const NAV_HELP: Record<NavAction, string> = {
   back: 'Cancels or goes back; stops a run if it is not a play pad.',
 };
 
-export function MidiPadsView({ midi, padNav, sounds, audio, inputName, onChange, onSoundsChange, onPadNavChange, onBack }: Props) {
+export function MidiPadsView({ midi, padNav, audio, inputName, onChange, onPadNavChange, onBack }: Props) {
   const [stats, setStats] = useState<ReadonlyMap<number, PadStats>>(new Map());
   const [learn, setLearn] = useState<Learn | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
-  /** Sound for "Learn pads" and "Set all pads". */
-  const [brush, setBrush] = useState<HitSound>(DEFAULT_HIT_SOUND);
   // Pads are being tested here, so they must not drive the UI meanwhile.
   useSuspendPadNav();
 
   // The monitor lives as long as the view; it reads the latest config and learn mode via refs.
-  const latest = useRef({ midi, padNav, sounds, learn, onChange, onSoundsChange, onPadNavChange, stepAt: 0 });
-  Object.assign(latest.current, { midi, padNav, sounds, learn, onChange, onSoundsChange, onPadNavChange });
+  const latest = useRef({ midi, padNav, learn, onChange, onPadNavChange, stepAt: 0 });
+  Object.assign(latest.current, { midi, padNav, learn, onChange, onPadNavChange });
 
   useEffect(() => {
     let stop: (() => void) | null = null;
     let cancelled = false;
     const onHit = (hit: PadHit) => {
       const l = latest.current;
-      if (l.learn?.kind === 'sound' && padSound(l.sounds, hit.note) !== l.learn.sound) {
-        const updated = setPadSound(l.sounds, hit.note, l.learn.sound);
-        l.sounds = updated; // several hits can arrive before the next render
-        l.onSoundsChange(updated);
-      }
       // Silent until the audio context runs (it needs a click or key press on the page once).
-      audio.playHit(hit.velocity >= 0.8 * 127, padSound(l.sounds, hit.note));
+      audio.playHit(hit.velocity >= 0.8 * 127);
       setStats((prev) => {
         const next = new Map(prev);
         const old = prev.get(hit.note);
@@ -152,11 +138,10 @@ export function MidiPadsView({ midi, padNav, sounds, audio, inputName, onChange,
     setLearn({ kind: 'nav', step });
   };
 
-  // Clears hands, navigation, pad sounds and test results, so every pad has to be added again.
+  // Clears hands, navigation and test results, so every pad has to be added again.
   const resetAll = () => {
     onChange({ ...midi, leftNotes: [], rightNotes: [] });
     onPadNavChange(emptyPadNav());
-    onSoundsChange({ ...sounds, pads: [] });
     setStats(new Map());
   };
 
@@ -193,15 +178,6 @@ export function MidiPadsView({ midi, padNav, sounds, audio, inputName, onChange,
             Done
           </button>
         </div>
-      ) : learn?.kind === 'sound' ? (
-        <div className="learn">
-          <strong>
-            Hit every pad that should sound like {HIT_SOUNDS.find((s) => s.id === learn.sound)?.label}.
-          </strong>
-          <button className="primary" onClick={() => setLearn(null)}>
-            Done
-          </button>
-        </div>
       ) : learn?.kind === 'nav' ? (
         <div className="learn learn-nav">
           <div>
@@ -230,17 +206,9 @@ export function MidiPadsView({ midi, padNav, sounds, audio, inputName, onChange,
           <button onClick={() => setLearn({ kind: 'hand', hand: 'L' })}>Learn left pads</button>
           <button onClick={() => setLearn({ kind: 'hand', hand: 'R' })}>Learn right pads</button>
           <button onClick={() => startNavLearn()}>Learn navigation pads</button>
-          <button disabled={notes.length === 0 && sounds.pads.length === 0} onClick={resetAll}>
+          <button disabled={notes.length === 0} onClick={resetAll}>
             Reset all
           </button>
-          <span className="pad-sound-tools">
-            <span className="muted small">Pad sound</span>
-            <SoundSelect value={brush} label="Sound to assign" audio={audio} onChange={setBrush} />
-            <button onClick={() => setLearn({ kind: 'sound', sound: brush })}>Learn pads</button>
-            <button disabled={notes.length === 0} onClick={() => onSoundsChange(setPadSounds(sounds, notes, brush))}>
-              Set all pads
-            </button>
-          </span>
         </div>
       )}
 
@@ -261,7 +229,6 @@ export function MidiPadsView({ midi, padNav, sounds, audio, inputName, onChange,
             <span role="columnheader">Velocity</span>
             <span role="columnheader">Hits</span>
             <span role="columnheader">Hand</span>
-            <span role="columnheader">Sound</span>
             <span role="columnheader">Navigation</span>
           </div>
           {notes.map((note) => {
@@ -301,14 +268,6 @@ export function MidiPadsView({ midi, padNav, sounds, audio, inputName, onChange,
                       </button>
                     ))}
                   </span>
-                </span>
-                <span role="cell">
-                  <SoundSelect
-                    value={padSound(sounds, note)}
-                    label={`Sound for note ${note}`}
-                    audio={audio}
-                    onChange={(sound) => onSoundsChange(setPadSound(sounds, note, sound))}
-                  />
                 </span>
                 <span role="cell">
                   <select

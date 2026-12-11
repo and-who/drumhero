@@ -18,6 +18,7 @@ import { addToScoreBook, buildScoreBook, highscore, type ScoreBook } from '../co
 import { AudioEngine } from '../platform/audio';
 import { KeyboardAdapter } from '../platform/keyboard';
 import { MidiAdapter, isMidiSupported } from '../platform/midi';
+import { TouchAdapter } from '../platform/touch';
 import {
   deleteComposedSong,
   deletePattern,
@@ -79,7 +80,7 @@ type View =
 
 /** Creates fresh adapters per run so they reflect the current settings. Keyboard and MIDI run side by side. */
 export function createInputs(settings: Settings): InputAdapter[] {
-  const inputs: InputAdapter[] = [new KeyboardAdapter(settings.keys)];
+  const inputs: InputAdapter[] = [new KeyboardAdapter(settings.keys), new TouchAdapter()];
   let midi = false;
   try {
     midi = isMidiSupported();
@@ -105,7 +106,10 @@ function trackHeaderHeight(el: HTMLElement | null) {
 
 export function App() {
   const audioRef = useRef<AudioEngine | null>(null);
-  if (!audioRef.current) audioRef.current = new AudioEngine();
+  if (!audioRef.current) {
+    audioRef.current = new AudioEngine();
+    audioRef.current.setTheme(initialTheme());
+  }
   const audio = audioRef.current;
 
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -408,6 +412,7 @@ export function App() {
           audio={audio}
           onSaved={(s) => {
             setSettings(s);
+            audio.setVolumes(s.volumes);
             setView({ name: 'start' });
           }}
           onCancel={() => setView({ name: 'start' })}
@@ -470,23 +475,31 @@ export function App() {
         </nav>
         <div className="header-tools">
           <VolumeControls volumes={settings.volumes} onChange={changeVolumes} />
-          <div className="theme-switch" role="radiogroup" aria-label="Theme">
-            {THEMES.map((t) => (
-              <button
-                key={t.id}
-                role="radio"
-                aria-checked={theme === t.id}
-                className={`theme-option theme-option-${t.id}${theme === t.id ? ' active' : ''}`}
-                onClick={() => {
-                  applyTheme(t.id);
-                  setTheme(t.id);
-                }}
-              >
-                <span className="theme-swatch" aria-hidden />
-                {t.label}
-              </button>
-            ))}
-          </div>
+          <label className="theme-select">
+            <span className="theme-swatch" aria-hidden />
+            <select
+              aria-label="Theme"
+              value={theme}
+              onChange={(e) => {
+                const id = e.target.value as ThemeId;
+                applyTheme(id);
+                setTheme(id);
+                // The theme brings its own stroke sound; play it once. The change is a user gesture,
+                // so the audio context may start here.
+                audio.setTheme(id);
+                audio.resume().then(
+                  () => audio.playHit(true),
+                  () => {},
+                );
+              }}
+            >
+              {THEMES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </header>
       <main className="app-main">

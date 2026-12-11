@@ -1,6 +1,6 @@
 # Spec: Eigene Sounds pro Pad
 
-Status: done
+Status: done (abgelöst durch FR-12, `.scratch/theme-sounds/spec.md`)
 
 Quelle: FR-03 in `FEATURE-REQUESTS.md`.
 

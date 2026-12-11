@@ -57,8 +57,16 @@ export function barStats(judgements: readonly Judgement[], notes: readonly Sched
   return stats;
 }
 
+/** Lowest accuracy (inclusive) of each tier, best tier first. */
+export const TIER_MIN: readonly { tier: Tier; min: number }[] = [
+  { tier: 'S', min: 95 },
+  { tier: 'A', min: 90 },
+  { tier: 'B', min: 80 },
+  { tier: 'C', min: 0 },
+];
+
 export function tierFor(accuracy: number): Tier {
-  return accuracy >= 95 ? 'S' : accuracy >= 90 ? 'A' : accuracy >= 80 ? 'B' : 'C';
+  return TIER_MIN.find((t) => accuracy >= t.min)?.tier ?? 'C';
 }
 
 /** Mean and sample standard deviation of signed offsets. */

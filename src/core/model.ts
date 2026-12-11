@@ -115,10 +115,10 @@ export interface ScheduledClick {
 /** Metronome grid: quarters, a fixed 8th or 16th grid, or the pattern's own subdivision. */
 export type ClickGrid = 'quarter' | 'eighth' | 'sixteenth' | 'pattern';
 
-export type InputKind = 'keyboard' | 'midi' | 'mic';
+export type InputKind = 'keyboard' | 'midi' | 'touch' | 'mic';
 
-/** Synthetic stroke sounds an input or pad can play. See core/hitSounds.ts. */
-export type HitSound = 'tabla' | 'snare1' | 'snare2' | 'snare3' | 'tom' | 'kick' | 'hihat';
+/** Visual theme, one per music genre. It also sets the stroke sound and the combo drone. */
+export type ThemeId = 'techno' | 'metal' | 'pop' | 'jazz' | 'psychedelic' | 'synthwave' | 'reggae' | 'punk' | 'chiptune';
 
 /** A stroke, already converted to the shared clock and latency-corrected. */
 export interface Hit {
@@ -222,8 +222,9 @@ export interface RunRecord {
   summary: RunSummary;
 }
 
+/** v2: the stroke sounds per key, pad and microphone (`sounds`) are gone; the theme sets the sound. */
 export interface Settings {
-  formatVersion: 1;
+  formatVersion: 2;
   keys: { left: string; right: string }; // KeyboardEvent.code, default 'KeyF' / 'KeyJ'
   /** MIDI note numbers of the pads per hand (a pad belongs to at most one hand). See core/midiPads.ts. */
   midi: { leftNotes: number[]; rightNotes: number[]; inputId: string | null };
@@ -234,11 +235,6 @@ export interface Settings {
    * `preview` plays every note of the pattern when it is due (0 = off).
    */
   volumes: { master: number; click: number; hit: number; music: number; preview: number };
-  /**
-   * Stroke sound per input. `pads` maps MIDI note numbers to sounds; pads without an entry use the
-   * default sound. An array (not an object keyed by note) so loadSettings keeps it as a whole.
-   */
-  sounds: { keyboardLeft: HitSound; keyboardRight: HitSound; mic: HitSound; pads: Array<{ note: number; sound: HitSound }> };
   /** Metronome grid. See core/clickGrid.ts. */
   clickGrid: ClickGrid;
   windows: TimingWindows;
@@ -255,12 +251,11 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  formatVersion: 1,
+  formatVersion: 2,
   keys: { left: 'KeyF', right: 'KeyJ' },
   midi: { leftNotes: [], rightNotes: [], inputId: null },
   padNav: { up: [], down: [], left: [], right: [], select: [], back: [] },
   volumes: { master: 1, click: 0.7, hit: 0.6, music: 0.8, preview: 0 },
-  sounds: { keyboardLeft: 'tabla', keyboardRight: 'tabla', mic: 'tabla', pads: [] },
   clickGrid: 'quarter',
   windows: { perfectMs: 25, goodMs: 50, missMs: 100 },
   leadTimeSec: 2,

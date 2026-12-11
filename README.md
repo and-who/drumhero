@@ -16,7 +16,8 @@ Dann die angezeigte `http://localhost:…`-Adresse in Chrome oder Edge öffnen. 
 ## Spielen
 
 - **Tastatur:** `F` = linke Hand, `J` = rechte Hand (in den Einstellungen änderbar), `Esc` bricht ab.
-- **MIDI:** In den Einstellungen per Lernmodus linkes und rechtes Pad zuweisen. Pad-Sounds lassen sich pro Pad wählen, per „Learn pads“ anschlagen oder mit „Set all pads“ für alle Pads setzen.
+- **MIDI:** In den Einstellungen per Lernmodus linkes und rechtes Pad zuweisen. Der Schlag-Sound kommt vom Theme (oben rechts), jedes Theme klingt anders.
+- **Touch:** Auf Smartphone und Tablet erscheinen im Spiel zwei Tippflächen im unteren Bildschirmbereich, links für die linke, rechts für die rechte Hand. Querformat ist bequemer.
 - Vor dem ersten Spielen einmal **Calibration** durchlaufen, damit die Eingabelatenz ausgeglichen wird.
 
 ## Weitere Befehle
@@ -30,7 +31,7 @@ Dann die angezeigte `http://localhost:…`-Adresse in Chrome oder Edge öffnen. 
 ## Aufbau
 
 - `src/core/` – Spiellogik ohne Browser-Abhängigkeit: Pattern-Modell, Zeitberechnung, Bewertung, Rudiments
-- `src/platform/` – Browser-APIs: Web Audio, Tastatur, Web MIDI, IndexedDB
+- `src/platform/` – Browser-APIs: Web Audio, Tastatur, Touch, Web MIDI, IndexedDB
 - `src/ui/` – React-Ansichten, Spielsitzung und Canvas-Darstellung
 
 Die Schnittstellen zwischen den Schichten stehen in [src/core/contracts.ts](src/core/contracts.ts).

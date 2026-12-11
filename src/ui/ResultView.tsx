@@ -147,9 +147,9 @@ export function ResultView({ record, timeline, previousBest, history, patternNam
 
       <ScoreHistory entries={history} />
 
-      <ResultTimeline timeline={timeline} judgements={record.judgements} />
-
       <ResultTempo timeline={timeline} judgements={record.judgements} />
+
+      <ResultTimeline timeline={timeline} judgements={record.judgements} />
     </div>
   );
 }

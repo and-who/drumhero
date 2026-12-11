@@ -4,6 +4,7 @@ import { padHand } from '../core/midiPads';
 import type { Pattern, RunRecord, RunTimeline, Settings } from '../core/model';
 import { emptyPadNav } from '../core/padNav';
 import type { AudioEngine } from '../platform/audio';
+import { TOUCH_HAND_ATTR } from '../platform/touch';
 import { createInputs, type RunConfig } from './App';
 import { usePadActions, useSuspendPadNav } from './padNav';
 import { minimapBarAt, startRenderer, type RenderState } from './renderer';
@@ -140,6 +141,25 @@ export function GameView({ config, pattern, music, bars, settings, audio, onVolu
         }}
       />
       {!error && (
+        // Touch pads for the hands; the TouchAdapter reads the presses, the handlers here only light them up.
+        <div className="touch-pads" aria-hidden>
+          {(['L', 'R'] as const).map((hand) => (
+            <div
+              key={hand}
+              className={`touch-pad touch-pad-${hand}`}
+              {...{ [TOUCH_HAND_ATTR]: hand }}
+              onPointerDown={(e) => e.currentTarget.classList.add('pressed')}
+              onPointerUp={(e) => e.currentTarget.classList.remove('pressed')}
+              onPointerCancel={(e) => e.currentTarget.classList.remove('pressed')}
+              onPointerLeave={(e) => e.currentTarget.classList.remove('pressed')}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              <span>{hand}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {!error && (
         <div className="game-transport" role="group" aria-label="Run">
           <button
             className="primary"
@@ -152,7 +172,7 @@ export function GameView({ config, pattern, music, bars, settings, audio, onVolu
       )}
       <div className="game-overlay">
         <VolumeControls volumes={settings.volumes} onChange={onVolumesChange} />
-        <span>
+        <span className="game-hint">
           {config.mode === 'fixed' ? 'Fixed' : 'Endless'} · Esc{backPads.length > 0 ? ' or back pad' : ''} to{' '}
           {config.mode === 'fixed' ? 'abort' : 'stop & save'}
         </span>

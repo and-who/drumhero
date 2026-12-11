@@ -57,30 +57,30 @@ const DRONE_VOICE_STARTS = [0.1, 0.35, 0.6, 0.85];
 /** Level range over which a voice fades in fully. */
 const DRONE_VOICE_FADE = 0.15;
 
-/** Second stage: a plucked string on the fifth joins the drone from this level on. */
-const SITAR_START = 0.7;
+/** Second stage: a plucked tone on the fifth (its sound depends on the theme) joins the drone from this level on. */
+const PLUCK_START = 0.7;
 
 /**
  * Combo drone: gain 0..1 per voice (see `DRONE_VOICE_STARTS`), how far its filter is open (0..1)
- * and the level 0..1 of the plucked string on top (second stage).
+ * and the level 0..1 of the plucked tone on top (second stage).
  */
 export interface ComboDrone {
   voices: number[];
   brightness: number;
-  sitar: number;
+  pluck: number;
 }
 
 /**
  * The drone under a run in combo mode: the voices of a chord join one by one as the combo rises
  * (root first, a high shimmer only near a full meter) and the sound gets brighter. In the second
- * stage a plucked string joins on top. A miss drops the level and with it voices again.
+ * stage a plucked tone joins on top. A miss drops the level and with it voices again.
  */
 export function comboDrone(c: Combo): ComboDrone {
   const fadeIn = (start: number) => Math.max(0, Math.min(1, (c.level - start) / DRONE_VOICE_FADE));
   return {
     voices: DRONE_VOICE_STARTS.map(fadeIn),
     brightness: c.level < EFFECT_THRESHOLD ? 0 : (c.level - EFFECT_THRESHOLD) / (1 - EFFECT_THRESHOLD),
-    sitar: fadeIn(SITAR_START),
+    pluck: fadeIn(PLUCK_START),
   };
 }
 

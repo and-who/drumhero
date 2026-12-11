@@ -80,7 +80,7 @@ describe('comboReverb', () => {
 
 describe('comboDrone', () => {
   it('is silent below the effect threshold', () => {
-    expect(comboDrone(emptyCombo())).toEqual({ voices: [0, 0, 0, 0], brightness: 0, sitar: 0 });
+    expect(comboDrone(emptyCombo())).toEqual({ voices: [0, 0, 0, 0], brightness: 0, pluck: 0 });
   });
 
   it('adds voices one by one as the combo rises', () => {
@@ -88,20 +88,20 @@ describe('comboDrone', () => {
     expect(playing(0.2)).toBe(1);
     expect(playing(0.45)).toBe(2);
     expect(playing(0.7)).toBe(3);
-    expect(comboDrone({ level: 1, streak: 20 })).toEqual({ voices: [1, 1, 1, 1], brightness: 1, sitar: 1 });
+    expect(comboDrone({ level: 1, streak: 20 })).toEqual({ voices: [1, 1, 1, 1], brightness: 1, pluck: 1 });
   });
 
-  it('adds the plucked string as a second stage at a high combo', () => {
-    expect(comboDrone({ level: 0.6, streak: 12 }).sitar).toBe(0);
-    expect(comboDrone({ level: 0.75, streak: 15 }).sitar).toBeGreaterThan(0);
-    expect(comboDrone({ level: 0.9, streak: 18 }).sitar).toBe(1);
+  it('adds the plucked tone as a second stage at a high combo', () => {
+    expect(comboDrone({ level: 0.6, streak: 12 }).pluck).toBe(0);
+    expect(comboDrone({ level: 0.75, streak: 15 }).pluck).toBeGreaterThan(0);
+    expect(comboDrone({ level: 0.9, streak: 18 }).pluck).toBe(1);
   });
 
   it('loses voices and brightness after a miss', () => {
     const full = play(Array(20).fill('perfect'));
     const after = comboDrone(updateCombo(full, 'miss'));
     expect(after.voices[3]).toBe(0);
-    expect(after.sitar).toBe(0);
+    expect(after.pluck).toBe(0);
     expect(after.brightness).toBeLessThan(1);
   });
 });

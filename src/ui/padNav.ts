@@ -9,7 +9,6 @@
 // (detail: NavAction) first and calls preventDefault() if it used the action.
 // An open [role=dialog][aria-modal=true] limits navigation to itself.
 import { useEffect, useRef } from 'react';
-import { padSound } from '../core/hitSounds';
 import type { Settings } from '../core/model';
 import { isPadNavConfigured, navAction, pickNeighbor, type NavAction, type PadNavConfig } from '../core/padNav';
 import type { AudioEngine } from '../platform/audio';
@@ -82,12 +81,12 @@ export function usePadActions(
   }, [configured, inputId]);
 }
 
-/** App-wide pad navigation (paused by useSuspendPadNav). Nav pads play their pad sound like in a run. */
+/** App-wide pad navigation (paused by useSuspendPadNav). Nav pads play the stroke sound like in a run. */
 export function usePadNavigation(settings: Settings | null, audio: AudioEngine): void {
-  usePadActions(settings?.padNav ?? null, settings?.midi.inputId ?? null, (action, note, velocity) => {
+  usePadActions(settings?.padNav ?? null, settings?.midi.inputId ?? null, (action, _note, velocity) => {
     if (suspendCount !== 0 || !settings) return;
     // Silent until the audio context runs (it needs a click or key press on the page once).
-    audio.playHit(velocity >= 0.8 * 127, padSound(settings.sounds, note));
+    audio.playHit(velocity >= 0.8 * 127);
     performNavAction(action);
   });
   // Mouse use hides the pad focus ring again.
