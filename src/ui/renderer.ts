@@ -92,6 +92,8 @@ interface Meters {
   hands: Record<Hand, HandMeter>;
   combo: Combo | null;
   seen: Set<number>;
+  /** Latest judgement per lane and the frame time it appeared, for the feedback text. */
+  feedback: Record<Hand, { judgement: Judgement; at: number } | null>;
 }
 
 export interface RendererOptions {
@@ -118,13 +120,12 @@ export function startRenderer(
   let running = true;
   // The theme cannot change during a run, so it is resolved once.
   const theme = readGameTheme(canvas);
-  /** noteIndex → frame time when the judgement first appeared (for feedback text timing). */
-  const firstSeen = new Map<number, number>();
   const tempo: TempoChange = { lastBpm: null, changedAt: -Infinity, delta: 0 };
   const meters: Meters = {
     hands: { L: emptyHandMeter(), R: emptyHandMeter() },
     combo: options.combo ? emptyCombo() : null,
     seen: new Set(),
+    feedback: { L: null, R: null },
   };
   // The combo effects outside the canvas (pulsing borders, screen edge) follow `--combo-pulse` in CSS.
   const host = canvas.parentElement;
@@ -147,7 +148,7 @@ export function startRenderer(
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const frame = getFrame() as RenderFrame;
-    const pulse = render(ctx, cssW, cssH, frame, firstSeen, tempo, meters, theme, state).toFixed(3);
+    const pulse = render(ctx, cssW, cssH, frame, tempo, meters, theme, state).toFixed(3);
     if (host && pulse !== lastPulse) host.style.setProperty('--combo-pulse', pulse);
     lastPulse = pulse;
   };
@@ -164,7 +165,6 @@ function render(
   w: number,
   h: number,
   f: RenderFrame,
-  firstSeen: Map<number, number>,
   tempo: TempoChange,
   meters: Meters,
   theme: GameTheme,
@@ -257,20 +257,17 @@ function render(
   drawHandMeter(ctx, meters.hands.R, windows, now, laneX.R + laneW + METER_GAP, meterY, meterHalfH, 'R', theme);
   if (meters.combo) drawComboMeter(ctx, meters.combo, pulse, w - COMBO_MARGIN - COMBO_W, hitY, theme);
 
-  // Judgement feedback
-  for (const j of f.recent) if (!firstSeen.has(j.noteIndex)) firstSeen.set(j.noteIndex, now);
-  for (const [idx, t] of firstSeen) if (now - t > FEEDBACK_SEC) firstSeen.delete(idx);
-  const latest = f.recent[f.recent.length - 1];
-  if (latest && firstSeen.has(latest.noteIndex)) {
-    const age = now - firstSeen.get(latest.noteIndex)!;
-    const note = f.visibleNotes.find((n) => n.index === latest.noteIndex);
-    const x = note ? laneX[note.hand] + laneW / 2 : w / 2;
+  // Judgement feedback, one text per lane so it stays put while the other hand plays
+  for (const hand of ['L', 'R'] as const) {
+    const fb = meters.feedback[hand];
+    const age = fb ? now - fb.at : Infinity;
+    if (!fb || age > FEEDBACK_SEC) continue;
     ctx.globalAlpha = Math.max(0, 1 - age / FEEDBACK_SEC);
-    ctx.fillStyle = theme[latest.grade];
+    ctx.fillStyle = theme[fb.judgement.grade];
     ctx.font = `700 24px ${theme.fontUi}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(feedbackText(latest), x, hitY - 34 - age * 30);
+    ctx.fillText(feedbackText(fb.judgement), laneX[hand] + laneW / 2, hitY - 34 - age * 30);
     ctx.globalAlpha = 1;
   }
 
@@ -539,7 +536,7 @@ function drawStrokeFlashes(
 }
 
 /**
- * Folds new judgements into the meter of the note's hand: a note played with the other hand counts
+ * Folds new judgements into the meter and feedback text of the note's hand: a note played with the other hand counts
  * against the hand that should have played it, without its offset (that is the other hand's timing).
  */
 function updateMeters(meters: Meters, f: RenderFrame): void {
@@ -548,6 +545,7 @@ function updateMeters(meters: Meters, f: RenderFrame): void {
     if (meters.combo) meters.combo = updateCombo(meters.combo, j.grade);
     const hand = f.visibleNotes.find((n) => n.index === j.noteIndex)?.hand;
     if (!hand) continue;
+    meters.feedback[hand] = { judgement: j, at: f.now };
     const offsetMs = j.grade === 'wrongHand' ? null : j.offsetMs;
     meters.hands[hand] = updateHandMeter(meters.hands[hand], j.grade, offsetMs, f.now);
   }

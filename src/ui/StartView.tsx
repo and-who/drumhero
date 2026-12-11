@@ -122,9 +122,15 @@ function composedMeta(s: ComposedSong, lookup: PatternLookup): string {
   return `${r.pattern.timeSignature.join('/')} · ${parts} · ${bars === 1 ? '1 bar' : `${bars} bars`}`;
 }
 
-function bestText(scores: ScoreBook, id: string): string {
-  const best = highscore(scores.get(id) ?? []);
-  return best ? ` · Best ${best.accuracy.toFixed(1)} %` : '';
+function BestTier(props: { scores: ScoreBook; id: string }) {
+  const best = highscore(props.scores.get(props.id) ?? []);
+  if (!best) return null;
+  const label = `Best ${best.accuracy.toFixed(1)} % · tier ${best.tier}`;
+  return (
+    <span className={`tier best-tier tier-${best.tier}`} aria-label={label} title={label}>
+      {best.tier}
+    </span>
+  );
 }
 
 function PatternList<T extends { id: string; name: string }>(props: {
@@ -168,7 +174,7 @@ function PatternList<T extends { id: string; name: string }>(props: {
             <span className="pattern-name">{p.name}</span>
             <span className="pattern-meta">
               {props.meta(p)}
-              {bestText(props.scores, p.id)}
+              <BestTier scores={props.scores} id={p.id} />
             </span>
           </li>
         ))}
@@ -224,10 +230,7 @@ export function StartView(props: Props) {
   return (
     <div className="start-layout">
       <aside className="panel library">
-        <div className="library-head">
-          <h1>Library</h1>
-          <button onClick={() => onEdit(createDraft())}>+ New pattern</button>
-        </div>
+        <h1>Library</h1>
         <PatternList
           title="Rudiments"
           patterns={RUDIMENTS}
@@ -244,6 +247,7 @@ export function StartView(props: Props) {
           onSelect={select}
           meta={patternMeta}
           empty="None yet. Create one or use a rudiment as a template."
+          action={<button onClick={() => onEdit(createDraft())}>+ New pattern</button>}
         />
         <PatternList
           title="My songs"

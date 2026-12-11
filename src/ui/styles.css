@@ -864,12 +864,13 @@ button.active {
   gap: 12px;
 }
 
-.library-head h1 {
+.library h1 {
   font-size: 24px;
 }
 
 .library-group h2 {
-  margin-top: 22px;
+  margin-top: 18px;
+  margin-bottom: 6px;
 }
 
 .pattern-list {
@@ -883,11 +884,26 @@ button.active {
 
 .pattern-item {
   display: flex;
-  flex-direction: column;
-  padding: 9px 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
   border-radius: var(--radius-sm);
   border-left: 3px solid transparent;
   cursor: pointer;
+  font-size: 14px;
+}
+
+.pattern-item .pattern-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pattern-item .pattern-meta {
+  flex-shrink: 0;
+  font-size: 12px;
 }
 
 .pattern-item:hover {
@@ -910,6 +926,13 @@ button.active {
 .pattern-meta {
   font-size: 13px;
   color: var(--muted);
+}
+
+.pattern-meta .best-tier,
+:root[data-theme='jazz'] .pattern-meta .best-tier {
+  margin-left: 8px;
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .session {
@@ -1671,7 +1694,8 @@ input.bpm-input {
 }
 
 .library-group .library-head {
-  margin-top: 22px;
+  margin-top: 18px;
+  margin-bottom: 6px;
 }
 
 .library-group .library-head h2 {
