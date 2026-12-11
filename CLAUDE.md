@@ -14,7 +14,7 @@ Run `npm test` and `npm run typecheck` after changes.
 
 Three layers; interfaces between them are in `src/core/contracts.ts`, data types in `src/core/model.ts`.
 
-- `src/core/` – pure TS game logic, no React/browser APIs, each module has a `*.test.ts`. Key: `sequencer` (notes/clicks on the clock), `judge` (hit grading), `summary`/`scores` (results, highscores), `rudiments`, `patternEditor`, `composedSong`, `songAnalysis` (audio → level), `combo`, `handMeter`, `midiPads`, `padNav`, `hitSounds`.
+- `src/core/` – pure TS game logic, no React/browser APIs, each module has a `*.test.ts`. Key: `sequencer` (notes/clicks on the clock), `judge` (hit grading), `summary`/`scores` (results, highscores), `rudiments`, `patternEditor`, `composedSong`, `songAnalysis` (audio → level), `combo`, `handMeter`, `tempoFit` (played tempo from offsets), `midiPads`, `padNav`, `hitSounds`.
 - `src/platform/` – browser APIs: `audio` (Web Audio, synthesized sounds), `keyboard`, `midi`, `storage` (IndexedDB, versioned stores).
 - `src/ui/` – `App.tsx` is the view state machine (no router). `session.ts` wires sequencer/judge/audio/input for a run; `renderer.ts` draws the canvas per frame outside React. `*View.tsx` are screens; editing logic belongs in core, views only hold drafts.
 

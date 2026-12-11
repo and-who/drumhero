@@ -16,7 +16,7 @@ Dann die angezeigte `http://localhost:…`-Adresse in Chrome oder Edge öffnen. 
 ## Spielen
 
 - **Tastatur:** `F` = linke Hand, `J` = rechte Hand (in den Einstellungen änderbar), `Esc` bricht ab.
-- **MIDI:** In den Einstellungen per Lernmodus linkes und rechtes Pad zuweisen.
+- **MIDI:** In den Einstellungen per Lernmodus linkes und rechtes Pad zuweisen. Pad-Sounds lassen sich pro Pad wählen, per „Learn pads“ anschlagen oder mit „Set all pads“ für alle Pads setzen.
 - Vor dem ersten Spielen einmal **Calibration** durchlaufen, damit die Eingabelatenz ausgeglichen wird.
 
 ## Weitere Befehle

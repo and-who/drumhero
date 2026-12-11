@@ -1,24 +1,35 @@
+import { summarizeTempo, timingPoint, type TimingPoint } from './tempoFit';
 import type { BarStats, Grade, Hand, HandTiming, Judgement, RunSummary, ScheduledNote, Settings, Tier } from './model';
 
 const WEIGHTS: Record<Grade, number> = { perfect: 100, good: 70, miss: 0, wrongHand: 0 };
 
-/** Weighted accuracy over all notes (unjudged notes count as 0), tier, counts and per-hand timing. */
+/** Weighted accuracy over all notes (unjudged notes count as 0), tier, counts, per-hand timing and played tempo. */
 export function summarize(judgements: readonly Judgement[], notes: readonly ScheduledNote[]): RunSummary {
   const counts: Record<Grade, number> = { perfect: 0, good: 0, miss: 0, wrongHand: 0 };
   const offsets: Record<Hand, number[]> = { L: [], R: [] };
-  const handOf = new Map(notes.map((n) => [n.index, n.hand]));
+  const noteOf = new Map(notes.map((n) => [n.index, n]));
+  const timingPoints: TimingPoint[] = [];
   let points = 0;
 
   for (const j of judgements) {
     counts[j.grade]++;
     points += WEIGHTS[j.grade];
-    const hand = handOf.get(j.noteIndex);
-    if (hand && j.offsetMs != null) offsets[hand].push(j.offsetMs);
+    const note = noteOf.get(j.noteIndex);
+    if (note && j.offsetMs != null) offsets[note.hand].push(j.offsetMs);
+    const tp = timingPoint(j, note);
+    if (tp) timingPoints.push(tp);
   }
 
   const totalNotes = notes.length;
   const accuracy = totalNotes > 0 ? points / totalNotes : 0;
-  return { totalNotes, counts, accuracy, tier: tierFor(accuracy), timing: { L: handTiming(offsets.L), R: handTiming(offsets.R) } };
+  return {
+    totalNotes,
+    counts,
+    accuracy,
+    tier: tierFor(accuracy),
+    timing: { L: handTiming(offsets.L), R: handTiming(offsets.R) },
+    tempo: summarizeTempo(timingPoints),
+  };
 }
 
 /** Counts and weighted accuracy per bar, for bars 0..bars-1 (bars without notes get accuracy null). */

@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { hitSoundFor, normalizeSounds, padSound, setPadSound, type SoundConfig } from './hitSounds';
+import { hitSoundFor, normalizeSounds, padSound, setPadSound, setPadSounds, type SoundConfig } from './hitSounds';
 import { DEFAULT_SETTINGS } from './model';
 
 const defaults: SoundConfig = DEFAULT_SETTINGS.sounds;
 
 describe('hitSoundFor', () => {
-  it('sounds like a snare without any assignment', () => {
-    expect(hitSoundFor(defaults, 'keyboard', 'L')).toBe('snare1');
-    expect(hitSoundFor(defaults, 'midi', null, 38)).toBe('snare1');
-    expect(hitSoundFor(defaults, 'mic', null)).toBe('snare1');
+  it('sounds like a tabla without any assignment', () => {
+    expect(hitSoundFor(defaults, 'keyboard', 'L')).toBe('tabla');
+    expect(hitSoundFor(defaults, 'midi', null, 38)).toBe('tabla');
+    expect(hitSoundFor(defaults, 'mic', null)).toBe('tabla');
   });
 
   it('picks the sound by key, pad and microphone', () => {
@@ -17,8 +17,8 @@ describe('hitSoundFor', () => {
     expect(hitSoundFor(cfg, 'keyboard', 'R')).toBe('kick');
     expect(hitSoundFor(cfg, 'mic', null)).toBe('tom');
     expect(hitSoundFor(cfg, 'midi', 'L', 36)).toBe('kick');
-    expect(hitSoundFor(cfg, 'midi', 'L', 38)).toBe('snare1');
-    expect(hitSoundFor(cfg, 'midi', null)).toBe('snare1');
+    expect(hitSoundFor(cfg, 'midi', 'L', 38)).toBe('tabla');
+    expect(hitSoundFor(cfg, 'midi', null)).toBe('tabla');
   });
 });
 
@@ -31,9 +31,22 @@ describe('setPadSound', () => {
       { note: 36, sound: 'kick' },
       { note: 42, sound: 'snare2' },
     ]);
-    cfg = setPadSound(cfg, 36, 'snare1');
+    cfg = setPadSound(cfg, 36, 'tabla');
     expect(cfg.pads).toEqual([{ note: 42, sound: 'snare2' }]);
-    expect(padSound(cfg, 36)).toBe('snare1');
+    expect(padSound(cfg, 36)).toBe('tabla');
+  });
+});
+
+describe('setPadSounds', () => {
+  it('sets the given pads and leaves the others alone', () => {
+    let cfg = setPadSound(defaults, 49, 'hihat');
+    cfg = setPadSounds(cfg, [38, 36], 'snare1');
+    expect(cfg.pads).toEqual([
+      { note: 36, sound: 'snare1' },
+      { note: 38, sound: 'snare1' },
+      { note: 49, sound: 'hihat' },
+    ]);
+    expect(setPadSounds(cfg, [36, 38, 49], 'tabla').pads).toEqual([]);
   });
 });
 
@@ -48,6 +61,6 @@ describe('normalizeSounds', () => {
       keyboardRight: 'cowbell',
       pads: [{ note: 50, sound: 'tom' }, { note: 200, sound: 'tom' }, { note: 38, sound: 'nope' }, null],
     });
-    expect(cfg).toEqual({ keyboardLeft: 'kick', keyboardRight: 'snare1', mic: 'snare1', pads: [{ note: 50, sound: 'tom' }] });
+    expect(cfg).toEqual({ keyboardLeft: 'kick', keyboardRight: 'tabla', mic: 'tabla', pads: [{ note: 50, sound: 'tom' }] });
   });
 });

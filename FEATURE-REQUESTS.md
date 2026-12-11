@@ -23,7 +23,18 @@ Sobald ein Request umgesetzt wird, wandert er nach **Übernommen** mit Verweis a
 
 ## Offen
 
-Zurzeit keine.
+### FR-10: Metronom zeitweise ausblenden (innere Uhr trainieren)
+
+Status: needs-triage
+Eingereicht: 2026-12-11
+
+**Was:** Ein Übungsmodus, in dem der Klick zeitweise stumm ist, z. B. 2 Takte mit Klick und 2 Takte ohne, im Wechsel (Verhältnis einstellbar, optional später auch die Noten ausblenden). Die Tempo-Messung (FR-09) zeigt, wie weit man in den stummen Takten wegdriftet, getrennt nach Takten mit und ohne Klick.
+**Warum:** Mit durchgehendem Klick hängt man sich ans Metronom. Ohne Klick merkt man erst, ob man das Tempo selbst halten kann. Das ist eine klassische Übung für Timing und Tempogefühl.
+**Notizen:**
+- Driftet man ohne Klick weiter als das Trefferfenster, ordnet der Judge die Schläge heute der falschen Note zu oder ignoriert sie. Optionen: Soll-Zeiten mit dem geschätzten Spieltempo mitführen (die Zuordnung folgt dem Spieler), oder nach dem Lauf per Dynamic Time Warping ans Pattern ausrichten.
+- Bewertung in stummen Takten: wie heute gegen das Raster (streng) oder nur Tempo und Gleichmäßigkeit (nachsichtig)?
+- Anzeige: Tempokurve mit markierten stummen Abschnitten, „Drift ohne Klick: −3,2 %“.
+- Zusammenspiel mit der Click-Grid-Einstellung (FR-06), Songs (bringen eigene Musik mit) und dem Endlos-Modus mit Tempo-Rampe.
 
 ## Übernommen
 
@@ -37,6 +48,8 @@ Zurzeit keine.
 | FR-06 | Klick wahlweise in Vierteln, Achteln oder Sechzehnteln | [.scratch/click-grid/spec.md](.scratch/click-grid/spec.md) |
 | FR-07 | Combo-Meter an den rechten Rand und größer | [.scratch/combo-meter-right/spec.md](.scratch/combo-meter-right/spec.md) |
 | FR-08 | Marker auf den Lanes, wo das nächste Pattern beginnt | [.scratch/pattern-markers/spec.md](.scratch/pattern-markers/spec.md) |
+| FR-09 | Tempo-Messung unabhängig vom Pattern (live neben dem Combo-Meter und im Ergebnis) | [.scratch/tempo-measurement/spec.md](.scratch/tempo-measurement/spec.md) |
+| FR-11 | Combo-Sound: Mit steigender Combo baut sich ein Drone in langem Hall auf (zweite Stufe: Sitar auf der Quinte), die Schläge bekommen Hall | [.scratch/combo-sound/spec.md](.scratch/combo-sound/spec.md) |
 
 ## Verworfen
 

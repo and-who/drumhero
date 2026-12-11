@@ -819,6 +819,14 @@ button.active {
   box-shadow: var(--glow-soft);
 }
 
+.pad-sound-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
 .learn {
   display: flex;
   align-items: center;
@@ -1708,6 +1716,35 @@ input.bpm-input {
   margin-top: 32px;
   padding-top: 24px;
   border-top: 1px solid var(--border);
+}
+
+.result-tempo {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+.tempo-band-close {
+  fill: var(--good);
+  opacity: 0.18;
+}
+
+.tempo-band-steady {
+  fill: var(--perfect);
+  opacity: 0.28;
+}
+
+.tempo-target {
+  stroke: var(--perfect);
+  stroke-width: 1.5;
+}
+
+.tempo-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
 
 .result-timeline-head {

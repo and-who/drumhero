@@ -40,6 +40,50 @@ export function comboIntensity(c: Combo, notePhase: number): number {
   return level * (0.35 + 0.65 * pulse);
 }
 
+/** Reverb send at full combo; the stroke stays clearly in front of its tail. */
+const MAX_REVERB = 0.6;
+
+/**
+ * Reverb send 0..1 of the stroke sound in combo mode: off below the effect threshold, then growing
+ * with the level up to `MAX_REVERB` at a full meter. A miss drops the level and with it the reverb.
+ */
+export function comboReverb(c: Combo): number {
+  if (c.level < EFFECT_THRESHOLD) return 0;
+  return (MAX_REVERB * (c.level - EFFECT_THRESHOLD)) / (1 - EFFECT_THRESHOLD);
+}
+
+/** Combo level at which each drone voice starts to fade in (root, fifth, octave, shimmer). */
+const DRONE_VOICE_STARTS = [0.1, 0.35, 0.6, 0.85];
+/** Level range over which a voice fades in fully. */
+const DRONE_VOICE_FADE = 0.15;
+
+/** Second stage: a plucked string on the fifth joins the drone from this level on. */
+const SITAR_START = 0.7;
+
+/**
+ * Combo drone: gain 0..1 per voice (see `DRONE_VOICE_STARTS`), how far its filter is open (0..1)
+ * and the level 0..1 of the plucked string on top (second stage).
+ */
+export interface ComboDrone {
+  voices: number[];
+  brightness: number;
+  sitar: number;
+}
+
+/**
+ * The drone under a run in combo mode: the voices of a chord join one by one as the combo rises
+ * (root first, a high shimmer only near a full meter) and the sound gets brighter. In the second
+ * stage a plucked string joins on top. A miss drops the level and with it voices again.
+ */
+export function comboDrone(c: Combo): ComboDrone {
+  const fadeIn = (start: number) => Math.max(0, Math.min(1, (c.level - start) / DRONE_VOICE_FADE));
+  return {
+    voices: DRONE_VOICE_STARTS.map(fadeIn),
+    brightness: c.level < EFFECT_THRESHOLD ? 0 : (c.level - EFFECT_THRESHOLD) / (1 - EFFECT_THRESHOLD),
+    sitar: fadeIn(SITAR_START),
+  };
+}
+
 /**
  * Phase 0..1 of `now` after the last target note that was due (0 = right on it): the elapsed time
  * relative to the gap to the next note, but at most one beat, so a long rest does not stretch the

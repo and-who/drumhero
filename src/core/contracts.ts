@@ -2,6 +2,7 @@
 //   src/core/*      – Sequencer, Judge, summarize, rudiments (pure TS, Vitest)
 //   src/platform/*  – AudioEngine, input adapters, storage (browser APIs)
 //   src/ui/*        – GameSession, canvas renderer, React views
+import type { ComboDrone } from './combo';
 import type {
   ClickGrid,
   ComposedSong,
@@ -132,8 +133,15 @@ export interface IAudioEngine {
   outputLatency(): number;
   /** Schedules a click sound at clock time `time`. */
   scheduleClick(click: ScheduledClick): void;
-  /** Plays the stroke sound immediately (default: the default snare). */
-  playHit(accent: boolean, sound?: HitSound): void;
+  /** Plays the stroke sound immediately (default: the default snare), with a reverb send 0..1 (default dry). */
+  playHit(accent: boolean, sound?: HitSound, reverb?: number): void;
+  /**
+   * Fades the combo drone to these voice gains and brightness (see core/combo.ts); all zero fades it
+   * out. cancelScheduled() fades it out too.
+   */
+  setDrone(drone: ComboDrone): void;
+  /** Plucks the drone's string (second stage) at clock time `time`, if the drone has it. */
+  scheduleDronePluck(time: number): void;
   /** Schedules the preview sound of a note at its clock time, panned to its hand. */
   schedulePreview(note: ScheduledNote): void;
   /** Applies immediately, also to sounds that are already playing (e.g. during a run). */

@@ -1,6 +1,7 @@
 // Game session glue: wires Sequencer, Judge, AudioEngine and the input adapters together.
 // Plain TypeScript, no React. The renderer pulls snapshots via getFrame().
 import type { GameFrame, IAudioEngine, InputAdapter, RawHit, SequencerOptions } from '../core/contracts';
+import { comboDrone, comboReverb, emptyCombo, updateCombo, type Combo } from '../core/combo';
 import { hitSoundFor } from '../core/hitSounds';
 import { Judge } from '../core/judge';
 import type {
@@ -157,6 +158,11 @@ export class GameSession {
   private nextIndex = 0;
   private readonly judged = new Map<number, Judgement>();
   private readonly recent: Judgement[] = [];
+  /**
+   * Combo of the run (null = combo mode off): it adds reverb to the stroke sound and drives the drone.
+   * The renderer keeps its own for the meter.
+   */
+  private combo: Combo | null = null;
   private startedAt = '';
   private countInTime = Infinity;
   private strokes: Stroke[] = [];
@@ -172,6 +178,7 @@ export class GameSession {
 
   constructor(opts: GameSessionOptions) {
     this.opts = opts;
+    if (opts.settings.comboMode) this.combo = emptyCombo();
   }
 
   async start(): Promise<void> {
@@ -429,7 +436,11 @@ export class GameSession {
     if (this.state !== 'running' || !this.judge) return;
     const { audio, settings } = this.opts;
     // Sound first: latency matters more than anything else here.
-    audio.playHit(raw.velocity !== null && raw.velocity >= 0.8, hitSoundFor(settings.sounds, kind, raw.hand, raw.midiNote));
+    audio.playHit(
+      raw.velocity !== null && raw.velocity >= 0.8,
+      hitSoundFor(settings.sounds, kind, raw.hand, raw.midiNote),
+      this.combo ? comboReverb(this.combo) : 0,
+    );
     const hit: Hit = {
       hand: raw.hand,
       time: audio.perfToAudioTime(raw.perfTimeMs) - calibrationFor(settings, kind) / 1000,
@@ -456,7 +467,10 @@ export class GameSession {
     const now = audio.now();
     const missSec = settings.windows.missMs / 1000;
 
-    for (const click of seq.clicksUntil(now + LOOKAHEAD_SEC)) audio.scheduleClick(click);
+    for (const click of seq.clicksUntil(now + LOOKAHEAD_SEC)) {
+      audio.scheduleClick(click);
+      if (click.kind === 'downbeat' && this.combo) audio.scheduleDronePluck(click.time);
+    }
 
     const newNotes = seq.notesUntil(now + settings.leadTimeSec + missSec);
     if (newNotes.length > 0) {
@@ -471,6 +485,8 @@ export class GameSession {
     }
 
     for (const j of this.judge.advance(now)) this.record(j);
+    // Only while running: pausing or stopping cancels the scheduled sounds, which fades the drone out.
+    if (this.combo) audio.setDrone(comboDrone(this.combo));
 
     if (this.opts.mode === 'fixed' && now > seq.endTime + missSec) this.finish();
   };
@@ -481,6 +497,7 @@ export class GameSession {
 
   private record(j: Judgement): void {
     this.judged.set(j.noteIndex, j);
+    if (this.combo) this.combo = updateCombo(this.combo, j.grade);
     const tl = this.timelineIndex.get(j.noteIndex);
     if (tl !== undefined) this.timelineJudged.set(tl, j);
     this.recent.push(j);

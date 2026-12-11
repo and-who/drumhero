@@ -1,4 +1,6 @@
+import type { ComboDrone } from '../core/combo';
 import type { IAudioEngine } from '../core/contracts';
+import { DEFAULT_HIT_SOUND } from '../core/hitSounds';
 import type { Hand, HitSound, ScheduledClick, ScheduledNote, Settings } from '../core/model';
 
 const CLICK_SPECS: Record<ScheduledClick['kind'], { freq: number; gain: number }> = {
@@ -51,6 +53,104 @@ function makeTone(ctx: AudioContext, tone: ToneSpec): AudioBuffer {
   return buf;
 }
 
+/**
+ * Impulse response of the combo reverb: stereo noise decaying over `seconds`, with a few ms of
+ * pre-delay so the dry stroke stays in front.
+ */
+function makeReverbImpulse(ctx: AudioContext, seconds: number): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const len = Math.floor(sr * seconds);
+  const preDelay = Math.floor(sr * 0.012);
+  const buf = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = preDelay; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  }
+  return buf;
+}
+
+const REVERB_SECONDS = 1.8;
+/** The drone sits in a much longer hall than the strokes. */
+const DRONE_REVERB_SECONDS = 6;
+
+/**
+ * Combo drone voices (an open A chord, see core/combo.ts): frequency, oscillator type and level.
+ * Each voice is two oscillators detuned against each other, so it beats slowly.
+ */
+const DRONE_VOICES: ReadonlyArray<{ freq: number; type: OscillatorType; gain: number }> = [
+  { freq: 55, type: 'sawtooth', gain: 0.09 },
+  { freq: 82.41, type: 'sawtooth', gain: 0.06 },
+  { freq: 110, type: 'sawtooth', gain: 0.05 },
+  { freq: 659.26, type: 'triangle', gain: 0.035 },
+];
+const DRONE_DETUNE_CENTS = 7;
+/** Lowpass of the drone: closed at brightness 0, open at 1; a slow LFO sweeps it. */
+const DRONE_FILTER = { closed: 160, open: 2400, lfoHz: 0.07, lfoDepth: 120 };
+/** Time constants in s: voices swell in slowly and fall back faster (a miss), a stopped run fades out. */
+const DRONE_SWELL_SEC = 2;
+const DRONE_FALL_SEC = 0.8;
+const DRONE_RELEASE_SEC = 1.2;
+/** Dry share of the drone; it goes fully into the hall on top. */
+const DRONE_DRY = 0.35;
+
+/**
+ * Second stage of the drone: a sitar-like string on the fifth (E4), plucked on every downbeat.
+ * A second, quieter string an octave up rings along like a sympathetic string.
+ */
+const SITAR = { freq: 329.63, seconds: 4, gain: 0.35, dry: 0.4 };
+
+/**
+ * Plucked string (Karplus-Strong) with `t60` seconds of decay. Little damping keeps it bright, and
+ * a one-sided soft limit imitates the buzzing bridge of a sitar: strong while the string swings
+ * wide, fading with it.
+ */
+function pluckString(d: Float32Array, sr: number, freq: number, t60: number, gain: number): void {
+  const period = Math.round(sr / freq);
+  const line = new Float32Array(period);
+  for (let i = 0; i < period; i++) line[i] = Math.random() * 2 - 1;
+  const loss = Math.pow(10, -3 / (sr * t60));
+  for (let i = 0; i < d.length; i++) {
+    const k = i % period;
+    const x = line[k];
+    line[k] = loss * (0.65 * x + 0.35 * line[(k + 1) % period]);
+    const buzz = x > 0.25 ? 0.25 + (x - 0.25) * 0.3 : x;
+    d[i] += gain * buzz;
+  }
+}
+
+function makeSitarPluck(ctx: AudioContext): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const buf = ctx.createBuffer(1, Math.floor(sr * SITAR.seconds), sr);
+  const d = buf.getChannelData(0);
+  pluckString(d, sr, SITAR.freq, SITAR.seconds * 0.8, 1);
+  pluckString(d, sr, SITAR.freq * 2, SITAR.seconds * 0.6, 0.3);
+  // The one-sided buzz shifts the string off zero; a DC blocker removes the thump that would cause.
+  let prevIn = 0;
+  let prevOut = 0;
+  for (let i = 0; i < d.length; i++) {
+    const x = d[i];
+    prevOut = x - prevIn + 0.995 * prevOut;
+    prevIn = x;
+    d[i] = prevOut;
+  }
+  let peak = 0;
+  for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  if (peak > 0) for (let i = 0; i < d.length; i++) d[i] /= peak;
+  return buf;
+}
+
+interface Drone {
+  oscillators: OscillatorNode[];
+  voices: GainNode[];
+  filter: BiquadFilterNode;
+  out: GainNode;
+  /** Input of the plucked string: dry into `out`'s dry path and fully into the hall, past the lowpass. */
+  sitarIn: GainNode;
+  /** Every other node, disconnected once the drone has stopped. */
+  nodes: AudioNode[];
+  last: ComboDrone;
+}
+
 interface NoiseSpec {
   filter: BiquadFilterType;
   freq: number;
@@ -69,8 +169,17 @@ interface ToneSpec {
   partials?: number[];
 }
 
-/** Recipes of the stroke sounds: filtered noise (snares, hi-hat) and/or a pitched body (toms, bass). */
-const HIT_SPECS: Record<HitSound, { noise?: NoiseSpec; tone?: ToneSpec }> = {
+/**
+ * Recipes of the stroke sounds: filtered noise (snares, hi-hat) and/or a pitched body (toms, bass).
+ * `reverb` is a fixed send into the stroke reverb; the combo reverb only raises it.
+ */
+const HIT_SPECS: Record<HitSound, { noise?: NoiseSpec; tone?: ToneSpec; reverb?: number }> = {
+  // Soft, low dayan stroke close to a tom: few partials, a faint finger click and a little hall.
+  tabla: {
+    noise: { filter: 'bandpass', freq: 1800, q: 1, decay: 0.005, gain: 0.12 },
+    tone: { from: 230, to: 165, decay: 0.14, gain: 0.35, partials: [1, 2, 3] },
+    reverb: 0.3,
+  },
   snare1: { noise: { filter: 'bandpass', freq: 1800, q: 0.7, decay: 0.03, gain: 1 } },
   snare2: {
     noise: { filter: 'highpass', freq: 2500, q: 0.7, decay: 0.02, gain: 1 },
@@ -106,6 +215,11 @@ export class AudioEngine implements IAudioEngine {
   private masterGain: GainNode | null = null;
   private clickGain: GainNode | null = null;
   private hitGain: GainNode | null = null;
+  /** Combo reverb: strokes send into it by their own amount, its output joins the stroke volume. */
+  private reverb: ConvolverNode | null = null;
+  private droneReverb: ConvolverNode | null = null;
+  private drone: Drone | null = null;
+  private sitarBuffer: AudioBuffer | null = null;
   private musicGain: GainNode | null = null;
   private previewGain: GainNode | null = null;
   private previewPan: Partial<Record<Hand, StereoPannerNode>> = {};
@@ -148,6 +262,12 @@ export class AudioEngine implements IAudioEngine {
       this.previewGain = ctx.createGain();
       this.clickGain.connect(this.masterGain);
       this.hitGain.connect(this.masterGain);
+      this.reverb = ctx.createConvolver();
+      this.reverb.buffer = makeReverbImpulse(ctx, REVERB_SECONDS);
+      this.reverb.connect(this.hitGain);
+      this.droneReverb = ctx.createConvolver();
+      this.droneReverb.buffer = makeReverbImpulse(ctx, DRONE_REVERB_SECONDS);
+      this.droneReverb.connect(this.hitGain);
       this.musicGain.connect(this.masterGain);
       this.previewGain.connect(this.masterGain);
       for (const hand of ['L', 'R'] as const) {
@@ -167,6 +287,7 @@ export class AudioEngine implements IAudioEngine {
         };
       }
       this.previewBuffer = makeTone(ctx, PREVIEW_TONE);
+      this.sitarBuffer = makeSitarPluck(ctx);
     }
     return this.ctx;
   }
@@ -211,7 +332,7 @@ export class AudioEngine implements IAudioEngine {
     src.start(Math.max(click.time, ctx.currentTime));
   }
 
-  playHit(accent: boolean, sound: HitSound = 'snare1'): void {
+  playHit(accent: boolean, sound: HitSound = DEFAULT_HIT_SOUND, reverb = 0): void {
     const ctx = this.ctx;
     const bufs = this.hitBuffers[sound];
     const spec = HIT_SPECS[sound];
@@ -220,6 +341,14 @@ export class AudioEngine implements IAudioEngine {
     g.gain.value = accent ? 1 : 0.45;
     g.connect(this.hitGain);
     const nodes: AudioNode[] = [g];
+    const send = Math.max(reverb, spec.reverb ?? 0);
+    if (send > 0 && this.reverb) {
+      // The send only feeds the stroke in; the tail keeps ringing in the convolver after it ends.
+      const sendGain = ctx.createGain();
+      sendGain.gain.value = send;
+      g.connect(sendGain).connect(this.reverb);
+      nodes.push(sendGain);
+    }
     let pending = 0;
     const play = (src: AudioBufferSourceNode, ...chain: AudioNode[]) => {
       pending++;
@@ -248,6 +377,110 @@ export class AudioEngine implements IAudioEngine {
       src.buffer = bufs.tone;
       play(src);
     }
+  }
+
+  setDrone(drone: ComboDrone): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const silent = drone.voices.every((v) => v === 0);
+    if (!this.drone) {
+      if (silent) return;
+      this.drone = this.startDrone(ctx);
+    }
+    const d = this.drone;
+    const last = d.last;
+    if (last.brightness === drone.brightness && last.sitar === drone.sitar && last.voices.every((v, i) => v === drone.voices[i])) {
+      return;
+    }
+    d.last = drone;
+    const t = ctx.currentTime;
+    d.voices.forEach((g, i) => {
+      const to = drone.voices[i] ?? 0;
+      g.gain.cancelScheduledValues(t);
+      g.gain.setTargetAtTime(DRONE_VOICES[i].gain * to, t, to >= (last.voices[i] ?? 0) ? DRONE_SWELL_SEC : DRONE_FALL_SEC);
+    });
+    const freq = DRONE_FILTER.closed * Math.pow(DRONE_FILTER.open / DRONE_FILTER.closed, drone.brightness);
+    d.filter.frequency.cancelScheduledValues(t);
+    d.filter.frequency.setTargetAtTime(freq, t, drone.brightness >= last.brightness ? DRONE_SWELL_SEC : DRONE_FALL_SEC);
+  }
+
+  scheduleDronePluck(time: number): void {
+    const ctx = this.ctx;
+    const d = this.drone;
+    if (!ctx || !d || !this.sitarBuffer || d.last.sitar === 0) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.sitarBuffer;
+    const g = ctx.createGain();
+    g.gain.value = SITAR.gain * d.last.sitar;
+    src.connect(g).connect(d.sitarIn);
+    src.onended = () => {
+      src.disconnect();
+      g.disconnect();
+    };
+    // Plucks still ahead die with the drone's nodes when it is released.
+    src.start(Math.max(time, ctx.currentTime));
+  }
+
+  /** Builds the drone silent: voices → lowpass (swept by an LFO) → dry and into the long hall. */
+  private startDrone(ctx: AudioContext): Drone {
+    const out = ctx.createGain();
+    out.gain.value = 1;
+    const dry = ctx.createGain();
+    dry.gain.value = DRONE_DRY;
+    out.connect(dry).connect(this.hitGain!);
+    if (this.droneReverb) out.connect(this.droneReverb);
+    // The string skips the lowpass and goes into the hall with only a little of it dry.
+    const sitarIn = ctx.createGain();
+    const sitarDry = ctx.createGain();
+    sitarDry.gain.value = SITAR.dry;
+    sitarIn.connect(sitarDry).connect(this.hitGain!);
+    if (this.droneReverb) sitarIn.connect(this.droneReverb);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = DRONE_FILTER.closed;
+    filter.Q.value = 2;
+    filter.connect(out);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = DRONE_FILTER.lfoHz;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = DRONE_FILTER.lfoDepth;
+    lfo.connect(lfoDepth).connect(filter.frequency);
+    const oscillators: OscillatorNode[] = [lfo];
+    const voices = DRONE_VOICES.map((v) => {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      g.connect(filter);
+      for (const detune of [-DRONE_DETUNE_CENTS, DRONE_DETUNE_CENTS]) {
+        const osc = ctx.createOscillator();
+        osc.type = v.type;
+        osc.frequency.value = v.freq;
+        osc.detune.value = detune;
+        osc.connect(g);
+        oscillators.push(osc);
+      }
+      return g;
+    });
+    for (const osc of oscillators) osc.start();
+    const nodes = [...oscillators, ...voices, lfoDepth, filter, out, dry, sitarIn, sitarDry];
+    return { oscillators, voices, filter, out, sitarIn, nodes, last: { voices: voices.map(() => 0), brightness: 0, sitar: 0 } };
+  }
+
+  /** Fades the drone out and stops it once it is inaudible; the hall rings on by itself. */
+  private releaseDrone(): void {
+    const ctx = this.ctx;
+    const d = this.drone;
+    if (!ctx || !d) return;
+    this.drone = null;
+    const t = ctx.currentTime;
+    for (const g of [d.out, d.sitarIn]) {
+      g.gain.cancelScheduledValues(t);
+      g.gain.setTargetAtTime(0, t, DRONE_RELEASE_SEC);
+    }
+    const end = t + DRONE_RELEASE_SEC * 6;
+    for (const osc of d.oscillators) osc.stop(end);
+    d.oscillators[0].onended = () => {
+      for (const n of d.nodes) n.disconnect();
+    };
   }
 
   schedulePreview(note: ScheduledNote): void {
@@ -315,6 +548,7 @@ export class AudioEngine implements IAudioEngine {
 
   cancelScheduled(): void {
     this.stopMusic();
+    this.releaseDrone();
     for (const src of this.scheduled) {
       src.onended = null;
       try {

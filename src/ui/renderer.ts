@@ -3,6 +3,7 @@
 import { comboIntensity, emptyCombo, notePhase, updateCombo, type Combo } from '../core/combo';
 import type { GameFrame } from '../core/contracts';
 import { emptyHandMeter, handMeterScore, updateHandMeter, type HandMeter } from '../core/handMeter';
+import { emptyTempoTrack, timingPoint, updateTempoTrack, type TempoTrack } from '../core/tempoFit';
 import {
   DEFAULT_SETTINGS,
   type Grade,
@@ -80,17 +81,31 @@ const METER_PERFECT_FLASH_SEC = 0.35;
 /** Seconds the tempo-up banner and HUD highlight stay visible after the BPM rises. */
 const TEMPO_FLASH_SEC = 2.2;
 
-/** Combo meter: a vertical bar at the right edge, ending at the hit line. Width, max height, margin to the edge. */
-const COMBO_W = 40;
-const COMBO_MAX_H = 420;
-const COMBO_MARGIN = 28;
-/** The combo meter stays below the overlay in the top right corner (volume controls). */
-const COMBO_MIN_TOP = 200;
+/**
+ * Right column, mirroring the minimap: the tempo panel on top, the combo meter below it. It stays
+ * below the overlay in the top right corner (volume controls).
+ */
+const SIDE_TOP = 200;
+const SIDE_MARGIN = 28;
+const SIDE_GAP = 20;
+/** Height of the combo meter (label row and bar) and of its bar. */
+const COMBO_H = 92;
+const COMBO_BAR_H = 34;
+/** Below this height the tempo panel is not drawn. */
+const TEMPO_MIN_H = 260;
+/** The tempo graph shows this many beats back. */
+const TEMPO_GRAPH_BEATS = 16;
+/** Graph scale ±%, and the deviations that count as steady (green) and close (yellow). */
+const TEMPO_GRAPH_PCT = 5;
+const TEMPO_STEADY_PCT = 1;
+const TEMPO_CLOSE_PCT = 3;
 
 /** Per-hand timing meters, the combo (null = combo mode off) and the judgements already folded into them. */
 interface Meters {
   hands: Record<Hand, HandMeter>;
   combo: Combo | null;
+  /** Running tempo fit over the latest strokes (see core/tempoFit.ts). */
+  tempo: TempoTrack;
   seen: Set<number>;
   /** Latest judgement per lane and the frame time it appeared, for the feedback text. */
   feedback: Record<Hand, { judgement: Judgement; at: number } | null>;
@@ -124,6 +139,7 @@ export function startRenderer(
   const meters: Meters = {
     hands: { L: emptyHandMeter(), R: emptyHandMeter() },
     combo: options.combo ? emptyCombo() : null,
+    tempo: emptyTempoTrack(),
     seen: new Set(),
     feedback: { L: null, R: null },
   };
@@ -255,7 +271,16 @@ function render(
   const meterY = Math.min(hitY, h - meterHalfH - 40);
   drawHandMeter(ctx, meters.hands.L, windows, now, laneX.L - METER_GAP - METER_W, meterY, meterHalfH, 'L', theme);
   drawHandMeter(ctx, meters.hands.R, windows, now, laneX.R + laneW + METER_GAP, meterY, meterHalfH, 'R', theme);
-  if (meters.combo) drawComboMeter(ctx, meters.combo, pulse, w - COMBO_MARGIN - COMBO_W, hitY, theme);
+  const sideW = Math.min(MINIMAP_MAX_WIDTH, w - SIDE_MARGIN - (laneX.R + laneW) - METER_SPACE);
+  if (sideW >= MINIMAP_MIN_WIDTH) {
+    const sideX = w - SIDE_MARGIN - sideW;
+    const bottom = h - 24;
+    if (meters.combo) drawComboMeter(ctx, meters.combo, pulse, { x: sideX, y: bottom - COMBO_H, w: sideW, h: COMBO_H }, theme);
+    const tempoBottom = meters.combo ? bottom - COMBO_H - SIDE_GAP : bottom;
+    if (tempoBottom - SIDE_TOP >= TEMPO_MIN_H) {
+      drawTempoPanel(ctx, meters.tempo, f, { x: sideX, y: SIDE_TOP, w: sideW, h: tempoBottom - SIDE_TOP }, theme);
+    }
+  }
 
   // Judgement feedback, one text per lane so it stays put while the other hand plays
   for (const hand of ['L', 'R'] as const) {
@@ -352,46 +377,178 @@ function comboPulse(combo: Combo | null, f: RenderFrame): number {
   return comboIntensity(combo, playing ? notePhase(f.visibleNotes, f.now) : 1);
 }
 
-/** Combo level as a vertical bar at the right edge, filling up to the hit line, with the current run of perfect strokes. */
+/** Combo level as a horizontal bar filling from the left, with the current run of perfect strokes above it. */
 function drawComboMeter(
   ctx: CanvasRenderingContext2D,
   combo: Combo,
   pulse: number,
-  x: number,
-  bottom: number,
+  box: { x: number; y: number; w: number; h: number },
   theme: GameTheme,
 ): void {
-  const top = Math.max(COMBO_MIN_TOP, bottom - COMBO_MAX_H);
-  const barH = bottom - top;
-  if (barH < 80) return;
-  const cx = x + COMBO_W / 2;
+  const barY = box.y + box.h - COMBO_BAR_H;
+  const r = COMBO_BAR_H / 2;
   ctx.save();
-  ctx.fillStyle = theme.lane;
-  roundRect(ctx, x, top, COMBO_W, barH, COMBO_W / 2);
-  ctx.fill();
-  ctx.strokeStyle = theme.laneBorder;
-  ctx.lineWidth = 1;
-  ctx.stroke();
+  drawPanelBackground(ctx, box.x, barY, box.w, COMBO_BAR_H, r, theme);
   if (combo.level > 0) {
-    const fillH = Math.max(COMBO_W, barH * combo.level);
+    const fillW = Math.max(COMBO_BAR_H, box.w * combo.level);
     ctx.fillStyle = theme.perfect;
     ctx.shadowColor = theme.perfect;
     ctx.shadowBlur = theme.glow + 24 * pulse;
-    roundRect(ctx, x, bottom - fillH, COMBO_W, fillH, COMBO_W / 2);
+    roundRect(ctx, box.x, barY, fillW, COMBO_BAR_H, r);
     ctx.fill();
     ctx.shadowBlur = 0;
   }
-  ctx.textAlign = 'center';
-  ctx.fillStyle = pulse > 0 ? theme.perfect : theme.muted;
-  ctx.font = `700 16px ${theme.fontUi}`;
-  ctx.textBaseline = 'top';
-  ctx.fillText('COMBO', cx, bottom + 12);
+  const labelY = barY - 10;
+  ctx.textBaseline = 'bottom';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = pulse > 0 ? theme.perfect : theme.text;
+  ctx.font = `700 20px ${theme.fontUi}`;
+  ctx.fillText('COMBO', box.x + 4, labelY);
   if (combo.streak > 0) {
-    ctx.font = `700 34px ${theme.fontDisplay}`;
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(String(combo.streak), cx, top - 22);
-    ctx.font = `600 12px ${theme.fontUi}`;
-    ctx.fillText('IN A ROW', cx, top - 6);
+    ctx.textAlign = 'right';
+    ctx.font = `600 14px ${theme.fontUi}`;
+    const suffix = ' IN A ROW';
+    ctx.fillText(suffix, box.x + box.w - 4, labelY - 3);
+    const suffixW = ctx.measureText(suffix).width;
+    ctx.font = `700 40px ${theme.fontDisplay}`;
+    ctx.fillText(String(combo.streak), box.x + box.w - 4 - suffixW - 4, labelY + 4);
+  }
+  ctx.restore();
+}
+
+/** Opaque-ish panel behind the side meters, so they stay readable over the background. */
+function drawPanelBackground(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, theme: GameTheme): void {
+  roundRect(ctx, x, y, w, h, r);
+  ctx.globalAlpha = 0.8;
+  ctx.fillStyle = theme.bgBottom;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = theme.lane;
+  ctx.fill();
+  ctx.strokeStyle = theme.laneBorder;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+/**
+ * Played tempo of the latest strokes, independent of the pattern: the deviation from the set tempo,
+ * the played BPM, a graph of the deviation over the last beats (faster up, slower down) and the
+ * constant offset and spread around the played tempo.
+ */
+function drawTempoPanel(
+  ctx: CanvasRenderingContext2D,
+  track: TempoTrack,
+  f: RenderFrame,
+  box: { x: number; y: number; w: number; h: number },
+  theme: GameTheme,
+): void {
+  const fit = track.current;
+  const colorOf = (pct: number) =>
+    Math.abs(pct) < TEMPO_STEADY_PCT ? theme.perfect : Math.abs(pct) < TEMPO_CLOSE_PCT ? theme.good : theme.miss;
+  const pad = 18;
+  const innerW = box.w - pad * 2;
+  ctx.save();
+  drawPanelBackground(ctx, box.x, box.y, box.w, box.h, 14, theme);
+
+  const left = box.x + pad;
+  let y = box.y + pad;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = theme.text;
+  ctx.font = `700 20px ${theme.fontUi}`;
+  ctx.fillText('TEMPO', left, y);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = theme.muted;
+  ctx.font = `600 16px ${theme.fontUi}`;
+  ctx.fillText(`target ${Math.round(f.bpm)} BPM`, left + innerW, y + 3);
+  y += 32;
+
+  ctx.textAlign = 'left';
+  if (fit) {
+    const pct = fit.deviationPct;
+    ctx.fillStyle = colorOf(pct);
+    ctx.font = `700 52px ${theme.fontDisplay}`;
+    ctx.fillText(`${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)} %`, left, y);
+    y += 60;
+    ctx.fillStyle = theme.text;
+    ctx.font = `600 18px ${theme.fontUi}`;
+    const word = Math.abs(pct) < TEMPO_STEADY_PCT ? 'steady' : pct > 0 ? 'rushing' : 'dragging';
+    ctx.fillText(`≈ ${(f.bpm * (1 + pct / 100)).toFixed(1)} BPM · ${word}`, left, y);
+  } else {
+    ctx.fillStyle = theme.muted;
+    ctx.font = `700 52px ${theme.fontDisplay}`;
+    ctx.fillText('–', left, y);
+    y += 60;
+    ctx.font = `600 18px ${theme.fontUi}`;
+    ctx.fillText('Measuring…', left, y);
+  }
+  y += 34;
+
+  // Graph: bands for steady and close, the target line in the middle, the running deviation over time.
+  const graphH = box.y + box.h - pad - 30 - y;
+  const midY = y + graphH / 2;
+  const yOfPct = (pct: number) => midY - (Math.max(-TEMPO_GRAPH_PCT, Math.min(TEMPO_GRAPH_PCT, pct)) / TEMPO_GRAPH_PCT) * (graphH / 2);
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle = theme.good;
+  ctx.fillRect(left, yOfPct(TEMPO_CLOSE_PCT), innerW, yOfPct(-TEMPO_CLOSE_PCT) - yOfPct(TEMPO_CLOSE_PCT));
+  ctx.globalAlpha = 0.4;
+  ctx.fillStyle = theme.perfect;
+  ctx.fillRect(left, yOfPct(TEMPO_STEADY_PCT), innerW, yOfPct(-TEMPO_STEADY_PCT) - yOfPct(TEMPO_STEADY_PCT));
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = theme.laneBorder;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(left + 0.5, y + 0.5, innerW - 1, graphH - 1);
+  ctx.strokeStyle = theme.perfect;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(left, Math.round(midY));
+  ctx.lineTo(left + innerW, Math.round(midY));
+  ctx.stroke();
+  ctx.fillStyle = theme.text;
+  ctx.font = `700 13px ${theme.fontUi}`;
+  ctx.textBaseline = 'top';
+  ctx.fillText('▲ FASTER', left + 6, y + 6);
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('▼ SLOWER', left + 6, y + graphH - 6);
+  ctx.fillStyle = theme.muted;
+  ctx.font = `600 12px ${theme.fontUi}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (const pct of [TEMPO_CLOSE_PCT, -TEMPO_CLOSE_PCT]) ctx.fillText(`${pct > 0 ? '+' : '−'}${Math.abs(pct)} %`, left + innerW - 6, yOfPct(pct));
+  ctx.textAlign = 'left';
+
+  const spanSec = (TEMPO_GRAPH_BEATS * 60) / f.bpm;
+  const xOf = (t: number) => left + innerW * (1 - (f.now - t) / spanSec);
+  const samples = track.curve.filter((s) => f.now - s.time <= spanSec);
+  if (samples.length > 1) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, y, innerW, graphH);
+    ctx.clip();
+    ctx.strokeStyle = theme.hitLine;
+    ctx.shadowColor = theme.hitLine;
+    ctx.shadowBlur = theme.glow;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    samples.forEach((s, i) => (i === 0 ? ctx.moveTo(xOf(s.time), yOfPct(s.deviationPct)) : ctx.lineTo(xOf(s.time), yOfPct(s.deviationPct))));
+    ctx.stroke();
+    const lastSample = samples[samples.length - 1];
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = colorOf(lastSample.deviationPct);
+    ctx.beginPath();
+    ctx.arc(xOf(lastSample.time), yOfPct(lastSample.deviationPct), 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.fillStyle = theme.text;
+  ctx.font = `600 16px ${theme.fontUi}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  if (fit) {
+    const ms = Math.round(fit.offsetMs);
+    ctx.fillText(`Offset ${ms > 0 ? '+' : ms < 0 ? '−' : ''}${Math.abs(ms)} ms · Spread ±${Math.round(fit.jitterMs)} ms`, left, box.y + box.h - pad);
   }
   ctx.restore();
 }
@@ -543,7 +700,10 @@ function updateMeters(meters: Meters, f: RenderFrame): void {
   for (const j of f.recent) {
     if (meters.seen.has(j.noteIndex)) continue;
     if (meters.combo) meters.combo = updateCombo(meters.combo, j.grade);
-    const hand = f.visibleNotes.find((n) => n.index === j.noteIndex)?.hand;
+    const note = f.visibleNotes.find((n) => n.index === j.noteIndex);
+    const point = timingPoint(j, note);
+    if (point) meters.tempo = updateTempoTrack(meters.tempo, point);
+    const hand = note?.hand;
     if (!hand) continue;
     meters.feedback[hand] = { judgement: j, at: f.now };
     const offsetMs = j.grade === 'wrongHand' ? null : j.offsetMs;

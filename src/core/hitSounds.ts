@@ -4,10 +4,11 @@ import type { Hand, HitSound, InputKind, Settings } from './model';
 export type SoundConfig = Settings['sounds'];
 
 /** Every stroke without an own assignment sounds like this. */
-export const DEFAULT_HIT_SOUND: HitSound = 'snare1';
+export const DEFAULT_HIT_SOUND: HitSound = 'tabla';
 
 /** All sounds in the order the pickers list them. */
 export const HIT_SOUNDS: ReadonlyArray<{ id: HitSound; label: string }> = [
+  { id: 'tabla', label: 'Tabla' },
   { id: 'snare1', label: 'Snare 1' },
   { id: 'snare2', label: 'Snare 2' },
   { id: 'snare3', label: 'Snare 3' },
@@ -30,6 +31,11 @@ export function setPadSound(cfg: SoundConfig, note: number, sound: HitSound): So
   const pads = cfg.pads.filter((p) => p.note !== note);
   if (sound !== DEFAULT_HIT_SOUND) pads.push({ note, sound });
   return { ...cfg, pads: pads.sort((a, b) => a.note - b.note) };
+}
+
+/** Gives all `notes` the same sound; pads not in `notes` keep theirs. */
+export function setPadSounds(cfg: SoundConfig, notes: readonly number[], sound: HitSound): SoundConfig {
+  return notes.reduce((c, note) => setPadSound(c, note, sound), cfg);
 }
 
 /**

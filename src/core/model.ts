@@ -118,7 +118,7 @@ export type ClickGrid = 'quarter' | 'eighth' | 'sixteenth' | 'pattern';
 export type InputKind = 'keyboard' | 'midi' | 'mic';
 
 /** Synthetic stroke sounds an input or pad can play. See core/hitSounds.ts. */
-export type HitSound = 'snare1' | 'snare2' | 'snare3' | 'tom' | 'kick' | 'hihat';
+export type HitSound = 'tabla' | 'snare1' | 'snare2' | 'snare3' | 'tom' | 'kick' | 'hihat';
 
 /** A stroke, already converted to the shared clock and latency-corrected. */
 export interface Hit {
@@ -157,6 +157,20 @@ export interface HandTiming {
   count: number;
 }
 
+/** Played tempo of a run, independent of the pattern. See core/tempoFit.ts. */
+export interface TempoSummary {
+  /** Played tempo relative to the set tempo in % over the whole run (positive = rushing). */
+  deviationPct: number;
+  /** Constant offset in ms at the end of the run (negative = early). */
+  offsetMs: number;
+  /** Spread of the strokes around the played tempo in ms. */
+  jitterMs: number;
+  count: number;
+  /** Slowest and fastest stretch (running fit over TEMPO_WINDOW_BEATS); null if no stretch was long enough. */
+  minDeviationPct: number | null;
+  maxDeviationPct: number | null;
+}
+
 export interface RunSummary {
   totalNotes: number;
   counts: Record<Grade, number>;
@@ -164,6 +178,8 @@ export interface RunSummary {
   accuracy: number;
   tier: Tier;
   timing: { L: HandTiming; R: HandTiming };
+  /** Null with too few strokes; missing in runs saved before tempo measurement. */
+  tempo?: TempoSummary | null;
 }
 
 /** Accuracy of one bar of a run, for the result timeline. */
@@ -244,7 +260,7 @@ export const DEFAULT_SETTINGS: Settings = {
   midi: { leftNotes: [], rightNotes: [], inputId: null },
   padNav: { up: [], down: [], left: [], right: [], select: [], back: [] },
   volumes: { master: 1, click: 0.7, hit: 0.6, music: 0.8, preview: 0 },
-  sounds: { keyboardLeft: 'snare1', keyboardRight: 'snare1', mic: 'snare1', pads: [] },
+  sounds: { keyboardLeft: 'tabla', keyboardRight: 'tabla', mic: 'tabla', pads: [] },
   clickGrid: 'quarter',
   windows: { perfectMs: 25, goodMs: 50, missMs: 100 },
   leadTimeSec: 2,

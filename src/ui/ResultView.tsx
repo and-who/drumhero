@@ -1,7 +1,8 @@
-import type { Grade, HandTiming, RunRecord, RunTimeline, Settings } from '../core/model';
+import type { Grade, HandTiming, RunRecord, RunTimeline, Settings, TempoSummary } from '../core/model';
 import type { ScoreEntry } from '../core/scores';
 import { suggestBpm } from '../core/summary';
 import type { RunConfig } from './App';
+import { ResultTempo } from './ResultTempo';
 import { ResultTimeline } from './ResultTimeline';
 import { ScoreHistory } from './ScoreHistory';
 
@@ -36,6 +37,15 @@ function timingText(t: HandTiming): string {
   const dir = ms < 0 ? 'early' : ms > 0 ? 'late' : 'on time';
   const spread = t.stdDevMs === null ? '' : ` (±${Math.round(t.stdDevMs)} ms spread)`;
   return `${Math.abs(ms)} ms ${dir}${spread}`;
+}
+
+const pctText = (pct: number) => `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)} %`;
+
+/** Played tempo relative to the set one; with a constant tempo also in BPM. */
+function tempoText(t: TempoSummary, bpm: number | null): string {
+  const word = Math.abs(t.deviationPct) < 1 ? 'steady' : t.deviationPct > 0 ? 'rushing' : 'dragging';
+  const played = bpm === null ? '' : ` ≈ ${(bpm * (1 + t.deviationPct / 100)).toFixed(1)} BPM`;
+  return `${pctText(t.deviationPct)}${played} (${word})`;
 }
 
 export function ResultView({ record, timeline, previousBest, history, patternName, isSong, config, settings, saveError, onAgain, onBack }: Props) {
@@ -85,6 +95,26 @@ export function ResultView({ record, timeline, previousBest, history, patternNam
               <td>Right hand</td>
               <td>{timingText(s.timing.R)}</td>
             </tr>
+            {s.tempo && (
+              <>
+                <tr>
+                  <td>Tempo</td>
+                  <td>{tempoText(s.tempo, record.startBpm === record.endBpm ? record.startBpm : null)}</td>
+                </tr>
+                {s.tempo.minDeviationPct !== null && s.tempo.maxDeviationPct !== null && (
+                  <tr>
+                    <td>Tempo range</td>
+                    <td>
+                      {pctText(s.tempo.minDeviationPct)} … {pctText(s.tempo.maxDeviationPct)}
+                    </td>
+                  </tr>
+                )}
+                <tr>
+                  <td>Spread around tempo</td>
+                  <td>±{Math.round(s.tempo.jitterMs)} ms</td>
+                </tr>
+              </>
+            )}
           </tbody>
         </table>
       </div>
@@ -115,9 +145,11 @@ export function ResultView({ record, timeline, previousBest, history, patternNam
         </button>
       </div>
 
+      <ScoreHistory entries={history} />
+
       <ResultTimeline timeline={timeline} judgements={record.judgements} />
 
-      <ScoreHistory entries={history} />
+      <ResultTempo timeline={timeline} judgements={record.judgements} />
     </div>
   );
 }

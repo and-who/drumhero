@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comboIntensity, emptyCombo, notePhase, updateCombo, type Combo } from './combo';
+import { comboDrone, comboIntensity, comboReverb, emptyCombo, notePhase, updateCombo, type Combo } from './combo';
 import type { Grade, ScheduledNote } from './model';
 
 const play = (grades: Grade[], from: Combo = emptyCombo()) => grades.reduce(updateCombo, from);
@@ -55,5 +55,53 @@ describe('combo', () => {
     const rest = [note(0, 1), note(1, 5)];
     expect(notePhase(rest, 1.5)).toBeCloseTo(0.5);
     expect(notePhase(rest, 3)).toBe(1);
+  });
+});
+
+describe('comboReverb', () => {
+  it('stays dry below the effect threshold', () => {
+    expect(comboReverb(emptyCombo())).toBe(0);
+    expect(comboReverb({ level: 0.05, streak: 1 })).toBe(0);
+  });
+
+  it('grows with the level up to its maximum at a full meter', () => {
+    const half = comboReverb({ level: 0.5, streak: 10 });
+    const full = comboReverb({ level: 1, streak: 20 });
+    expect(half).toBeGreaterThan(0);
+    expect(full).toBeGreaterThan(half);
+    expect(full).toBeCloseTo(0.6);
+  });
+
+  it('drops with the level after a miss', () => {
+    const full = play(Array(20).fill('perfect'));
+    expect(comboReverb(updateCombo(full, 'miss'))).toBeLessThan(comboReverb(full));
+  });
+});
+
+describe('comboDrone', () => {
+  it('is silent below the effect threshold', () => {
+    expect(comboDrone(emptyCombo())).toEqual({ voices: [0, 0, 0, 0], brightness: 0, sitar: 0 });
+  });
+
+  it('adds voices one by one as the combo rises', () => {
+    const playing = (level: number) => comboDrone({ level, streak: 0 }).voices.filter((v) => v > 0).length;
+    expect(playing(0.2)).toBe(1);
+    expect(playing(0.45)).toBe(2);
+    expect(playing(0.7)).toBe(3);
+    expect(comboDrone({ level: 1, streak: 20 })).toEqual({ voices: [1, 1, 1, 1], brightness: 1, sitar: 1 });
+  });
+
+  it('adds the plucked string as a second stage at a high combo', () => {
+    expect(comboDrone({ level: 0.6, streak: 12 }).sitar).toBe(0);
+    expect(comboDrone({ level: 0.75, streak: 15 }).sitar).toBeGreaterThan(0);
+    expect(comboDrone({ level: 0.9, streak: 18 }).sitar).toBe(1);
+  });
+
+  it('loses voices and brightness after a miss', () => {
+    const full = play(Array(20).fill('perfect'));
+    const after = comboDrone(updateCombo(full, 'miss'));
+    expect(after.voices[3]).toBe(0);
+    expect(after.sitar).toBe(0);
+    expect(after.brightness).toBeLessThan(1);
   });
 });

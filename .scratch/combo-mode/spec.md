@@ -12,5 +12,5 @@ Quelle: FR-05 in `FEATURE-REQUESTS.md`.
 - **Effekte:**
   - Canvas: Lane-Ränder leuchten in der Handfarbe, die Hit-Line wird dicker und glüht stärker.
   - Seite: Der Renderer setzt `--combo-pulse` auf `.game`. Daran hängen die Borders der Transport-Buttons und der Lautstärkeregler sowie ein Glühen am Bildschirmrand.
-- Der Meter selbst ist ein senkrechter Balken am rechten Rand (seit FR-07, siehe `.scratch/combo-meter-right/spec.md`).
+- Der Meter selbst ist ein waagerechter Balken unten in der rechten Spalte, unter dem Tempo-Panel (vorher senkrecht am rechten Rand, siehe `.scratch/combo-meter-right/spec.md` und `.scratch/tempo-measurement/spec.md`).
 - Ist der Modus aus, gibt es weder Meter noch Effekte.
