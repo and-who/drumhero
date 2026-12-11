@@ -1,0 +1,123 @@
+import type { Grade, HandTiming, RunRecord, RunTimeline, Settings } from '../core/model';
+import type { ScoreEntry } from '../core/scores';
+import { suggestBpm } from '../core/summary';
+import type { RunConfig } from './App';
+import { ResultTimeline } from './ResultTimeline';
+import { ScoreHistory } from './ScoreHistory';
+
+interface Props {
+  record: RunRecord;
+  /** Notes and bar positions of this run, for the per-bar timeline. */
+  timeline: RunTimeline;
+  /** Best accuracy of this pattern before this run; null if it is the first attempt. */
+  previousBest: number | null;
+  /** All attempts of this pattern, including this run. */
+  history: readonly ScoreEntry[];
+  patternName: string;
+  /** Songs have a fixed tempo, so there is no tempo suggestion. */
+  isSong: boolean;
+  config: RunConfig;
+  settings: Settings;
+  saveError: string | null;
+  onAgain: (bpm: number) => void;
+  onBack: () => void;
+}
+
+const GRADES: Array<{ grade: Grade; label: string }> = [
+  { grade: 'perfect', label: 'Perfect' },
+  { grade: 'good', label: 'Good' },
+  { grade: 'miss', label: 'Miss' },
+  { grade: 'wrongHand', label: 'Wrong hand' },
+];
+
+function timingText(t: HandTiming): string {
+  if (t.meanOffsetMs === null) return '–';
+  const ms = Math.round(t.meanOffsetMs);
+  const dir = ms < 0 ? 'early' : ms > 0 ? 'late' : 'on time';
+  const spread = t.stdDevMs === null ? '' : ` (±${Math.round(t.stdDevMs)} ms spread)`;
+  return `${Math.abs(ms)} ms ${dir}${spread}`;
+}
+
+export function ResultView({ record, timeline, previousBest, history, patternName, isSong, config, settings, saveError, onAgain, onBack }: Props) {
+  const s = record.summary;
+  let suggestion: number | null = null;
+  if (record.mode === 'fixed' && !isSong) {
+    try {
+      suggestion = suggestBpm(s, record.startBpm, settings);
+    } catch {
+      suggestion = null;
+    }
+  }
+
+  return (
+    <div className="panel panel-wide result">
+      <p className="eyebrow">Result</p>
+      <h1>{patternName}</h1>
+      <p className="muted">
+        {isSong ? 'Song' : record.mode === 'fixed' ? 'Fixed' : 'Endless'} · {Math.round(record.startBpm)}
+        {record.endBpm !== record.startBpm ? `→${Math.round(record.endBpm)}` : ''} BPM
+      </p>
+
+      <div className="result-body">
+        <div className="score">
+          <span className={`tier tier-${s.tier}`}>{s.tier}</span>
+          <span className="accuracy">{s.accuracy.toFixed(1)} %</span>
+          <span className="muted small">accuracy</span>
+        </div>
+
+        <table className="stats">
+          <tbody>
+            {GRADES.map(({ grade, label }) => (
+              <tr key={grade}>
+                <td className={`grade-${grade}`}>{label}</td>
+                <td>{s.counts[grade]}</td>
+              </tr>
+            ))}
+            <tr>
+              <td>Total notes</td>
+              <td>{s.totalNotes}</td>
+            </tr>
+            <tr>
+              <td>Left hand</td>
+              <td>{timingText(s.timing.L)}</td>
+            </tr>
+            <tr>
+              <td>Right hand</td>
+              <td>{timingText(s.timing.R)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {previousBest !== null && s.accuracy > previousBest && (
+        <p className="new-highscore">New highscore! Previous best: {previousBest.toFixed(1)} %</p>
+      )}
+      {suggestion !== null && (
+        <p className="suggestion">Nice! Try the next run at {suggestion} BPM.</p>
+      )}
+      {saveError && <p className="error">{saveError}</p>}
+
+      <div className="buttons">
+        {suggestion !== null && (
+          <button className="primary" data-nav-default onClick={() => onAgain(suggestion)}>
+            Again at {suggestion} BPM
+          </button>
+        )}
+        <button
+          className={suggestion === null ? 'primary' : ''}
+          data-nav-default={suggestion === null ? true : undefined}
+          onClick={() => onAgain(config.bpm)}
+        >
+          Again
+        </button>
+        <button data-nav-back onClick={onBack}>
+          Back
+        </button>
+      </div>
+
+      <ResultTimeline timeline={timeline} judgements={record.judgements} />
+
+      <ScoreHistory entries={history} />
+    </div>
+  );
+}

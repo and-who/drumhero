@@ -1,0 +1,917 @@
+// Canvas renderer for the game view. Runs on requestAnimationFrame, reads a GameFrame snapshot
+// each frame and never touches React.
+import { comboIntensity, emptyCombo, updateCombo, type Combo } from '../core/combo';
+import type { GameFrame } from '../core/contracts';
+import { emptyHandMeter, handMeterScore, updateHandMeter, type HandMeter } from '../core/handMeter';
+import {
+  DEFAULT_SETTINGS,
+  type Grade,
+  type Hand,
+  type Judgement,
+  type PatternMarker,
+  type ScheduledNote,
+  type TimingWindows,
+} from '../core/model';
+import { firstNoteOfBar, type Stroke, type Timeline } from './session';
+import { readGameTheme, type GameTheme } from './theme';
+
+type RenderFrame = GameFrame & {
+  firstBarTime?: number;
+  countInTime?: number;
+  strokes?: readonly Stroke[];
+  timeline?: Timeline | null;
+  patternMarkers?: readonly PatternMarker[];
+  windows?: TimingWindows;
+  position?: { bar: number; frac: number } | null;
+  paused?: boolean;
+};
+
+/** Where the minimap rows were drawn in the last frame (CSS px), for clicks; written by the renderer. */
+export interface MinimapLayout {
+  x: number;
+  w: number;
+  rows: Array<{ bar: number; y: number; h: number }>;
+}
+
+/** Shared between the renderer and the view: the renderer writes the minimap layout, the view the hovered bar. */
+export interface RenderState {
+  minimap: MinimapLayout | null;
+  hoverBar: number | null;
+}
+
+/** The minimap bar at a point (CSS px of the canvas), or null. */
+export function minimapBarAt(layout: MinimapLayout | null, x: number, y: number): number | null {
+  if (!layout || x < layout.x || x > layout.x + layout.w) return null;
+  return layout.rows.find((r) => y >= r.y && y < r.y + r.h)?.bar ?? null;
+}
+
+const GRADE_LABEL: Record<Grade, string> = {
+  perfect: 'Perfect',
+  good: 'Good',
+  miss: 'Miss',
+  wrongHand: 'Wrong hand',
+};
+
+/** Seconds a judged note takes to fade out after its time passed. */
+const FADE_SEC = 0.35;
+/** Seconds a judgement text stays visible. */
+const FEEDBACK_SEC = 0.7;
+/** Grace notes are drawn this far before their main note. */
+const GRACE_OFFSET_SEC = 0.045;
+/** Seconds the lane flashes after a stroke. */
+const STROKE_FLASH_SEC = 0.22;
+/** Seconds the timing mark of a stroke stays visible. */
+const STROKE_MARK_SEC = 0.6;
+/** Minimap: the current bar sits this far down the visible rows. */
+const MINIMAP_CURRENT_ROW = 1 / 3;
+const MINIMAP_MIN_WIDTH = 150;
+const MINIMAP_MAX_WIDTH = 460;
+const MINIMAP_TOP = 164;
+/** Track height per hand: other bars, and the current bar (drawn enlarged). */
+const MINIMAP_TRACK_H = 10;
+const MINIMAP_CURRENT_TRACK_H = 26;
+/** Timing meters: half height of the scale (offset ±missMs), width, gap to the lane, and how long a perfect lights up. */
+const METER_HALF_H = 160;
+const METER_W = 30;
+const METER_GAP = 30;
+/** Room the left meter with its labels needs between the minimap and the lane. */
+const METER_SPACE = 100;
+const METER_PERFECT_FLASH_SEC = 0.35;
+/** Seconds the tempo-up banner and HUD highlight stay visible after the BPM rises. */
+const TEMPO_FLASH_SEC = 2.2;
+
+/** Combo meter: a vertical bar at the right edge, ending at the hit line. Width, max height, margin to the edge. */
+const COMBO_W = 40;
+const COMBO_MAX_H = 420;
+const COMBO_MARGIN = 28;
+/** The combo meter stays below the overlay in the top right corner (volume controls). */
+const COMBO_MIN_TOP = 200;
+
+/** Per-hand timing meters, the combo (null = combo mode off) and the judgements already folded into them. */
+interface Meters {
+  hands: Record<Hand, HandMeter>;
+  combo: Combo | null;
+  seen: Set<number>;
+}
+
+export interface RendererOptions {
+  /** Combo mode (see core/combo.ts): draws the combo meter and the combo effects. */
+  combo: boolean;
+}
+
+/** Last tempo increase seen by the renderer, for the tempo-up banner. */
+interface TempoChange {
+  lastBpm: number | null;
+  changedAt: number;
+  delta: number;
+}
+
+export function startRenderer(
+  canvas: HTMLCanvasElement,
+  getFrame: () => GameFrame,
+  state: RenderState = { minimap: null, hoverBar: null },
+  options: RendererOptions = { combo: true },
+): () => void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context not available');
+  let raf = 0;
+  let running = true;
+  // The theme cannot change during a run, so it is resolved once.
+  const theme = readGameTheme(canvas);
+  /** noteIndex → frame time when the judgement first appeared (for feedback text timing). */
+  const firstSeen = new Map<number, number>();
+  const tempo: TempoChange = { lastBpm: null, changedAt: -Infinity, delta: 0 };
+  const meters: Meters = {
+    hands: { L: emptyHandMeter(), R: emptyHandMeter() },
+    combo: options.combo ? emptyCombo() : null,
+    seen: new Set(),
+  };
+  // The combo effects outside the canvas (pulsing borders, screen edge) follow `--combo-pulse` in CSS.
+  const host = canvas.parentElement;
+  let lastPulse = '';
+
+  const draw = () => {
+    if (!running) return;
+    raf = requestAnimationFrame(draw);
+
+    // Keep the backing store in sync with the CSS size and devicePixelRatio.
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = canvas.clientWidth;
+    const cssH = canvas.clientHeight;
+    const pw = Math.round(cssW * dpr);
+    const ph = Math.round(cssH * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const frame = getFrame() as RenderFrame;
+    const pulse = render(ctx, cssW, cssH, frame, firstSeen, tempo, meters, theme, state).toFixed(3);
+    if (host && pulse !== lastPulse) host.style.setProperty('--combo-pulse', pulse);
+    lastPulse = pulse;
+  };
+  raf = requestAnimationFrame(draw);
+
+  return () => {
+    running = false;
+    cancelAnimationFrame(raf);
+  };
+}
+
+function render(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  f: RenderFrame,
+  firstSeen: Map<number, number>,
+  tempo: TempoChange,
+  meters: Meters,
+  theme: GameTheme,
+  state: RenderState,
+): number {
+  const { now, leadTimeSec } = f;
+  const bpm = Math.round(f.bpm);
+  if (tempo.lastBpm !== null && bpm > tempo.lastBpm && !f.countIn) {
+    tempo.changedAt = now;
+    tempo.delta = bpm - tempo.lastBpm;
+  }
+  tempo.lastBpm = bpm;
+  const tempoAge = now - tempo.changedAt;
+  const tempoFlash = tempoAge >= 0 && tempoAge < TEMPO_FLASH_SEC ? 1 - tempoAge / TEMPO_FLASH_SEC : 0;
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, theme.bgTop);
+  bg.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const laneW = Math.min(180, w / 5);
+  const laneX: Record<Hand, number> = { L: w / 2 - laneW - 6, R: w / 2 + 6 };
+  const hitY = h - 110;
+  const pxPerSec = (hitY - 20) / leadTimeSec;
+  const yOf = (t: number) => hitY - (t - now) * pxPerSec;
+  updateMeters(meters, f);
+  const pulse = comboPulse(meters.combo, f);
+
+  // Horizon band behind the hit line
+  const band = ctx.createLinearGradient(0, hitY - 160, 0, hitY + 60);
+  band.addColorStop(0, 'transparent');
+  band.addColorStop(0.75, theme.horizon);
+  band.addColorStop(1, 'transparent');
+  ctx.fillStyle = band;
+  ctx.fillRect(0, hitY - 160, w, 220);
+
+  // Lanes
+  for (const hand of ['L', 'R'] as const) {
+    ctx.fillStyle = theme.lane;
+    ctx.fillRect(laneX[hand], 0, laneW, h);
+    ctx.strokeStyle = theme.laneBorder;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(laneX[hand] + 0.5, -1, laneW - 1, h + 2);
+    if (pulse > 0) {
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.strokeStyle = theme[hand];
+      ctx.shadowColor = theme[hand];
+      ctx.shadowBlur = 28 * pulse;
+      ctx.lineWidth = 1 + 3 * pulse;
+      ctx.strokeRect(laneX[hand] + 0.5, -1, laneW - 1, h + 2);
+      ctx.restore();
+    }
+    ctx.fillStyle = theme[hand];
+    ctx.font = `700 22px ${theme.fontDisplay}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(hand, laneX[hand] + laneW / 2, hitY + 50);
+  }
+
+  drawStrokeFlashes(ctx, f, laneX, laneW, hitY, theme);
+  drawPatternMarkers(ctx, f, laneX, laneW, hitY, yOf, theme);
+  drawTempoMarkers(ctx, f, laneX, laneW, hitY, yOf, theme);
+
+  // Hit line
+  ctx.save();
+  ctx.shadowColor = theme.hitLine;
+  ctx.shadowBlur = theme.glow + 32 * pulse;
+  ctx.strokeStyle = theme.hitLine;
+  ctx.lineWidth = 3 + 3 * pulse;
+  ctx.beginPath();
+  ctx.moveTo(laneX.L - 14, hitY);
+  ctx.lineTo(laneX.R + laneW + 14, hitY);
+  ctx.stroke();
+  ctx.restore();
+
+  // Notes (draw later notes first so earlier ones end up on top)
+  for (let i = f.visibleNotes.length - 1; i >= 0; i--) {
+    const note = f.visibleNotes[i];
+    drawNote(ctx, note, f.judged.get(note.index), now, laneX, laneW, yOf, theme);
+  }
+
+  drawStrokeMarks(ctx, f, laneX, laneW, yOf, theme);
+
+  const windows = f.windows ?? DEFAULT_SETTINGS.windows;
+  // The scale sits on the hit line as long as it fits below it; larger scales move up to stay on screen.
+  const meterHalfH = Math.min(METER_HALF_H, Math.max(60, (h - 260) / 2));
+  const meterY = Math.min(hitY, h - meterHalfH - 40);
+  drawHandMeter(ctx, meters.hands.L, windows, now, laneX.L - METER_GAP - METER_W, meterY, meterHalfH, 'L', theme);
+  drawHandMeter(ctx, meters.hands.R, windows, now, laneX.R + laneW + METER_GAP, meterY, meterHalfH, 'R', theme);
+  if (meters.combo) drawComboMeter(ctx, meters.combo, pulse, w - COMBO_MARGIN - COMBO_W, hitY, theme);
+
+  // Judgement feedback
+  for (const j of f.recent) if (!firstSeen.has(j.noteIndex)) firstSeen.set(j.noteIndex, now);
+  for (const [idx, t] of firstSeen) if (now - t > FEEDBACK_SEC) firstSeen.delete(idx);
+  const latest = f.recent[f.recent.length - 1];
+  if (latest && firstSeen.has(latest.noteIndex)) {
+    const age = now - firstSeen.get(latest.noteIndex)!;
+    const note = f.visibleNotes.find((n) => n.index === latest.noteIndex);
+    const x = note ? laneX[note.hand] + laneW / 2 : w / 2;
+    ctx.globalAlpha = Math.max(0, 1 - age / FEEDBACK_SEC);
+    ctx.fillStyle = theme[latest.grade];
+    ctx.font = `700 24px ${theme.fontUi}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(feedbackText(latest), x, hitY - 34 - age * 30);
+    ctx.globalAlpha = 1;
+  }
+
+  // HUD (the BPM lights up and pulses right after a tempo increase)
+  ctx.save();
+  ctx.font = `700 34px ${theme.fontDisplay}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  const bpmText = `${bpm} BPM`;
+  if (tempoFlash > 0) {
+    const pulse = 1 + 0.25 * Math.max(0, 1 - tempoAge / 0.4);
+    ctx.translate(28, 24);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = theme.hitLine;
+    ctx.shadowColor = theme.hitLine;
+    ctx.shadowBlur = Math.max(theme.glow, 12) * tempoFlash;
+    ctx.fillText(bpmText, 0, 0);
+    ctx.shadowBlur = 0;
+    ctx.font = `700 22px ${theme.fontDisplay}`;
+    ctx.globalAlpha = tempoFlash;
+    ctx.fillText(`▲ +${tempo.delta}`, ctx.measureText(bpmText).width * (34 / 22) + 12, 8);
+  } else {
+    ctx.fillStyle = theme.text;
+    ctx.fillText(bpmText, 28, 24);
+  }
+  ctx.restore();
+  ctx.fillStyle = theme.muted;
+  ctx.font = `600 18px ${theme.fontUi}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  const intro = f.countInTime !== undefined && now < f.countInTime;
+  const total = f.timeline?.totalBars;
+  ctx.fillText(f.paused ? 'Paused' : intro ? 'Intro' : f.countIn ? 'Count-in' : `Bar ${f.bar + 1}${total ? ` / ${total}` : ''}`, 28, 68);
+
+  const minimapW = Math.min(MINIMAP_MAX_WIDTH, laneX.L - 28 - METER_SPACE);
+  state.minimap =
+    f.timeline && minimapW >= MINIMAP_MIN_WIDTH
+      ? drawMinimap(ctx, f, f.timeline, { x: 28, y: MINIMAP_TOP, w: minimapW, h: h - MINIMAP_TOP - 24 }, state.hoverBar, theme)
+      : null;
+
+  if (tempoFlash > 0) drawTempoBanner(ctx, w, h, bpm, tempo.delta, tempoAge, theme);
+
+  if (f.paused) {
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = theme.bgBottom;
+    ctx.fillRect(laneX.L - 16, 0, laneX.R + laneW - laneX.L + 32, h);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = theme.text;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 72px ${theme.fontDisplay}`;
+    ctx.fillText('Paused', w / 2, h / 2 - 60);
+    ctx.fillStyle = theme.muted;
+    ctx.font = `600 18px ${theme.fontUi}`;
+    const bar = (f.position?.bar ?? 0) + 1;
+    ctx.fillText(`Resume continues at bar ${bar} after a count-in.`, w / 2, h / 2);
+    ctx.fillText('Or click a bar in the timeline to practice from there.', w / 2, h / 2 + 28);
+    ctx.restore();
+  } else if (f.countIn) {
+    const beatSec = 60 / f.bpm;
+    const remaining =
+      f.firstBarTime !== undefined && Number.isFinite(f.firstBarTime)
+        ? Math.ceil((f.firstBarTime - now) / beatSec)
+        : null;
+    ctx.fillStyle = theme.text;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 96px ${theme.fontDisplay}`;
+    ctx.fillText(!intro && remaining !== null && remaining > 0 ? String(remaining) : 'Get ready', w / 2, h / 2 - 60);
+  }
+  return pulse;
+}
+
+/**
+ * Strength 0..1 of the combo effects in this frame. It pulses on every beat while playing and
+ * stays at its steady glow during a count-in or a pause.
+ */
+function comboPulse(combo: Combo | null, f: RenderFrame): number {
+  if (!combo) return 0;
+  const playing = !f.paused && !f.countIn && f.position && f.timeline;
+  const beatPhase = playing ? (f.position!.frac * f.timeline!.beatsPerBar) % 1 : 1;
+  return comboIntensity(combo, beatPhase);
+}
+
+/** Combo level as a vertical bar at the right edge, filling up to the hit line, with the current run of perfect strokes. */
+function drawComboMeter(
+  ctx: CanvasRenderingContext2D,
+  combo: Combo,
+  pulse: number,
+  x: number,
+  bottom: number,
+  theme: GameTheme,
+): void {
+  const top = Math.max(COMBO_MIN_TOP, bottom - COMBO_MAX_H);
+  const barH = bottom - top;
+  if (barH < 80) return;
+  const cx = x + COMBO_W / 2;
+  ctx.save();
+  ctx.fillStyle = theme.lane;
+  roundRect(ctx, x, top, COMBO_W, barH, COMBO_W / 2);
+  ctx.fill();
+  ctx.strokeStyle = theme.laneBorder;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  if (combo.level > 0) {
+    const fillH = Math.max(COMBO_W, barH * combo.level);
+    ctx.fillStyle = theme.perfect;
+    ctx.shadowColor = theme.perfect;
+    ctx.shadowBlur = theme.glow + 24 * pulse;
+    roundRect(ctx, x, bottom - fillH, COMBO_W, fillH, COMBO_W / 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+  ctx.textAlign = 'center';
+  ctx.fillStyle = pulse > 0 ? theme.perfect : theme.muted;
+  ctx.font = `700 16px ${theme.fontUi}`;
+  ctx.textBaseline = 'top';
+  ctx.fillText('COMBO', cx, bottom + 12);
+  if (combo.streak > 0) {
+    ctx.font = `700 34px ${theme.fontDisplay}`;
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(String(combo.streak), cx, top - 22);
+    ctx.font = `600 12px ${theme.fontUi}`;
+    ctx.fillText('IN A ROW', cx, top - 6);
+  }
+  ctx.restore();
+}
+
+/**
+ * A line across the lanes where the next pattern starts. Part starts of a composed song are bold
+ * and named, repeats and plain pattern cycles are thin.
+ */
+function drawPatternMarkers(
+  ctx: CanvasRenderingContext2D,
+  f: RenderFrame,
+  laneX: Record<Hand, number>,
+  laneW: number,
+  hitY: number,
+  yOf: (t: number) => number,
+  theme: GameTheme,
+): void {
+  if (!f.patternMarkers || f.countIn) return;
+  for (const m of f.patternMarkers) {
+    const y = yOf(m.time);
+    if (y > hitY + 40 || y < 0) continue;
+    ctx.save();
+    ctx.globalAlpha = m.partStart ? 0.9 : 0.45;
+    ctx.strokeStyle = m.partStart ? theme.text : theme.muted;
+    ctx.lineWidth = m.partStart ? 3 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(laneX.L, y);
+    ctx.lineTo(laneX.R + laneW, y);
+    ctx.stroke();
+    if (m.label) {
+      ctx.fillStyle = m.partStart ? theme.text : theme.muted;
+      ctx.font = `${m.partStart ? 700 : 600} ${m.partStart ? 15 : 12}px ${theme.fontUi}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(m.partStart ? `▶ ${m.label}` : m.label, laneX.L + 8, y - 5);
+    }
+    ctx.restore();
+  }
+}
+
+/** Dashed line across the lanes where the tempo goes up, so the change can be seen coming. */
+function drawTempoMarkers(
+  ctx: CanvasRenderingContext2D,
+  f: RenderFrame,
+  laneX: Record<Hand, number>,
+  laneW: number,
+  hitY: number,
+  yOf: (t: number) => number,
+  theme: GameTheme,
+): void {
+  const notes = f.visibleNotes;
+  for (let i = 1; i < notes.length; i++) {
+    const n = notes[i];
+    if (n.bpm <= notes[i - 1].bpm) continue;
+    const t = f.timeline ? f.timeline.barStartTime(n.bar) : n.time;
+    const y = yOf(t);
+    if (y > hitY || y < 0) continue;
+    ctx.save();
+    ctx.strokeStyle = theme.hitLine;
+    ctx.shadowColor = theme.hitLine;
+    ctx.shadowBlur = theme.glow;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.moveTo(laneX.L - 14, y);
+    ctx.lineTo(laneX.R + laneW + 14, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = theme.hitLine;
+    ctx.font = `700 16px ${theme.fontUi}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`▲ ${Math.round(n.bpm)} BPM`, laneX.R + laneW + METER_GAP + METER_W + 30, y);
+    ctx.restore();
+  }
+}
+
+/** Big centered "Tempo up" banner that pops in and fades out after the BPM rises. */
+function drawTempoBanner(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  bpm: number,
+  delta: number,
+  age: number,
+  theme: GameTheme,
+): void {
+  const fade = Math.min(1, (TEMPO_FLASH_SEC - age) / 0.6);
+  const pop = 1 + 0.3 * Math.max(0, 1 - age / 0.25);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, fade);
+  ctx.translate(w / 2, h * 0.32);
+  ctx.scale(pop, pop);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = theme.hitLine;
+  ctx.shadowColor = theme.hitLine;
+  ctx.shadowBlur = Math.max(theme.glow, 16);
+  ctx.font = `700 28px ${theme.fontUi}`;
+  ctx.fillText(`TEMPO UP  +${delta}`, 0, -40);
+  ctx.font = `700 72px ${theme.fontDisplay}`;
+  ctx.fillText(`${bpm} BPM`, 0, 20);
+  ctx.restore();
+}
+
+/** Lanes light up and the pad at the hit line pops on every stroke, matched to a note or not. */
+function drawStrokeFlashes(
+  ctx: CanvasRenderingContext2D,
+  f: RenderFrame,
+  laneX: Record<Hand, number>,
+  laneW: number,
+  hitY: number,
+  theme: GameTheme,
+): void {
+  for (const st of f.strokes ?? []) {
+    const age = f.now - st.receivedAt;
+    if (age < 0 || age >= STROKE_FLASH_SEC) continue;
+    const k = 1 - age / STROKE_FLASH_SEC;
+    // A stroke without a hand (MIDI pads not assigned) lights both lanes.
+    for (const hand of st.hand ? [st.hand] : (['L', 'R'] as const)) {
+      const x = laneX[hand];
+      const flash = ctx.createLinearGradient(0, hitY - 240, 0, hitY);
+      flash.addColorStop(0, 'transparent');
+      flash.addColorStop(1, theme[hand]);
+      ctx.globalAlpha = 0.55 * k;
+      ctx.fillStyle = flash;
+      ctx.fillRect(x, hitY - 240, laneW, 240);
+
+      const padW = laneW - 8 + 14 * (1 - k);
+      const padH = 8 + 14 * k;
+      ctx.globalAlpha = k;
+      ctx.fillStyle = theme[hand];
+      ctx.shadowColor = theme[hand];
+      ctx.shadowBlur = theme.glow * 1.5;
+      roundRect(ctx, x + (laneW - padW) / 2, hitY - padH / 2, padW, padH, padH / 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Folds new judgements into the meter of the note's hand: a note played with the other hand counts
+ * against the hand that should have played it, without its offset (that is the other hand's timing).
+ */
+function updateMeters(meters: Meters, f: RenderFrame): void {
+  for (const j of f.recent) {
+    if (meters.seen.has(j.noteIndex)) continue;
+    if (meters.combo) meters.combo = updateCombo(meters.combo, j.grade);
+    const hand = f.visibleNotes.find((n) => n.index === j.noteIndex)?.hand;
+    if (!hand) continue;
+    const offsetMs = j.grade === 'wrongHand' ? null : j.offsetMs;
+    meters.hands[hand] = updateHandMeter(meters.hands[hand], j.grade, offsetMs, f.now);
+  }
+  meters.seen = new Set(f.recent.map((j) => j.noteIndex));
+}
+
+/**
+ * Vertical timing scale next to a lane, centered on the hit line: a late hand moves the marker up,
+ * an early hand down (like the stroke marks, which land above or below the note). Being on time
+ * makes the marker big and green, and every perfect stroke lights the center up. Drifting away or
+ * missing turns it smaller and redder, on purpose more muted than the green.
+ */
+function drawHandMeter(
+  ctx: CanvasRenderingContext2D,
+  m: HandMeter,
+  windows: TimingWindows,
+  now: number,
+  x: number,
+  centerY: number,
+  halfH: number,
+  hand: Hand,
+  theme: GameTheme,
+): void {
+  const yOfOffset = (ms: number) => centerY - (Math.max(-windows.missMs, Math.min(windows.missMs, ms)) / windows.missMs) * halfH;
+  const cx = x + METER_W / 2;
+  const active = m.last !== null;
+  const score = active ? handMeterScore(m, windows) : 1;
+
+  ctx.save();
+  // Scale with the good and perfect windows.
+  ctx.fillStyle = theme.lane;
+  roundRect(ctx, x, centerY - halfH, METER_W, halfH * 2, METER_W / 2);
+  ctx.fill();
+  ctx.strokeStyle = theme.laneBorder;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.globalAlpha = 0.18;
+  ctx.fillStyle = theme.good;
+  ctx.fillRect(x + 2, yOfOffset(windows.goodMs), METER_W - 4, yOfOffset(-windows.goodMs) - yOfOffset(windows.goodMs));
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = theme.perfect;
+  ctx.fillRect(x + 2, yOfOffset(windows.perfectMs), METER_W - 4, yOfOffset(-windows.perfectMs) - yOfOffset(windows.perfectMs));
+  ctx.globalAlpha = 1;
+  // Center line: on time.
+  ctx.strokeStyle = theme.perfect;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x - 6, centerY);
+  ctx.lineTo(x + METER_W + 6, centerY);
+  ctx.stroke();
+
+  // Perfect flash: the center glows green right after a perfect stroke.
+  const perfectAge = m.last?.grade === 'perfect' ? now - m.last.at : Infinity;
+  if (perfectAge >= 0 && perfectAge < METER_PERFECT_FLASH_SEC) {
+    const k = 1 - perfectAge / METER_PERFECT_FLASH_SEC;
+    const r = 24 + 24 * k;
+    const glow = ctx.createRadialGradient(cx, centerY, 0, cx, centerY, r * 2);
+    glow.addColorStop(0, theme.perfect);
+    glow.addColorStop(1, 'transparent');
+    ctx.globalAlpha = 0.6 * k;
+    ctx.fillStyle = glow;
+    ctx.fillRect(cx - r * 2, centerY - r * 2, r * 4, r * 4);
+    ctx.globalAlpha = 1;
+  }
+
+  // Marker: size and color follow the score; red stays muted.
+  const pop = perfectAge < METER_PERFECT_FLASH_SEC ? 1 + 0.35 * (1 - perfectAge / METER_PERFECT_FLASH_SEC) : 1;
+  const r = (7 + 12 * score) * pop;
+  const my = yOfOffset(m.offsetMs);
+  ctx.globalAlpha = active ? 1 : 0.35;
+  ctx.fillStyle = theme.miss;
+  ctx.globalAlpha *= 0.3 + 0.4 * (1 - score);
+  ctx.beginPath();
+  ctx.arc(cx, my, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = (active ? 1 : 0.35) * score;
+  ctx.fillStyle = theme.perfect;
+  ctx.shadowColor = theme.perfect;
+  ctx.shadowBlur = Math.max(theme.glow, 8) * score * pop;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
+
+  // Labels: which end is late/early, and the current offset above the scale.
+  ctx.fillStyle = theme.muted;
+  ctx.font = `600 12px ${theme.fontUi}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('LATE', cx, centerY - halfH - 4);
+  ctx.textBaseline = 'top';
+  ctx.fillText('EARLY', cx, centerY + halfH + 4);
+  if (active) {
+    const ms = Math.round(m.offsetMs);
+    ctx.fillStyle = theme[hand];
+    ctx.font = `700 16px ${theme.fontUi}`;
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`${hand} ${ms > 0 ? '+' : ''}${ms} ms`, cx, centerY - halfH - 22);
+  }
+  ctx.restore();
+}
+
+/** A line where each stroke landed on the timeline, colored by its grade; it scrolls with the notes. */
+function drawStrokeMarks(
+  ctx: CanvasRenderingContext2D,
+  f: RenderFrame,
+  laneX: Record<Hand, number>,
+  laneW: number,
+  yOf: (t: number) => number,
+  theme: GameTheme,
+): void {
+  for (const st of f.strokes ?? []) {
+    const age = f.now - st.receivedAt;
+    if (age < 0 || age >= STROKE_MARK_SEC) continue;
+    const color = st.grade ? theme[st.grade] : theme.muted;
+    const y = yOf(st.time);
+    ctx.globalAlpha = 1 - age / STROKE_MARK_SEC;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (const hand of st.hand ? [st.hand] : (['L', 'R'] as const)) {
+      ctx.moveTo(laneX[hand] + 4, y);
+      ctx.lineTo(laneX[hand] + laneW - 4, y);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Bar-by-bar overview of the run: one row per bar with a track per hand. The current bar is drawn
+ * enlarged with a playhead; played notes take their grade color (a replayed bar its last play),
+ * upcoming notes the hand color. Long runs scroll so the current bar stays near the top third.
+ * Returns where the rows went, so a click can jump to a bar.
+ */
+function drawMinimap(
+  ctx: CanvasRenderingContext2D,
+  f: RenderFrame,
+  tl: Timeline,
+  box: { x: number; y: number; w: number; h: number },
+  hoverBar: number | null,
+  theme: GameTheme,
+): MinimapLayout | null {
+  const labelW = 32;
+  const trackX = box.x + labelW;
+  const trackW = box.w - labelW;
+  const rowH = (trackH: number) => trackH * 2 + 2 + 12;
+  const smallH = rowH(MINIMAP_TRACK_H);
+  const bigH = rowH(MINIMAP_CURRENT_TRACK_H) + 8;
+  const headerH = 28;
+  const legendH = 44;
+  const avail = box.h - headerH - legendH;
+  if (avail < bigH + smallH) return null;
+  const rows = 1 + Math.floor((avail - bigH) / smallH);
+
+  const total = tl.totalBars;
+  const cur = Math.max(0, Math.min(f.position?.bar ?? 0, tl.generatedBars - 1));
+  const frac = f.position?.frac ?? 0;
+  let start = 0;
+  if (total === null || total > rows) {
+    start = Math.max(0, cur - Math.floor(rows * MINIMAP_CURRENT_ROW));
+    if (total !== null) start = Math.min(start, total - rows);
+  }
+  const end = Math.min(start + rows, tl.generatedBars);
+
+  // Header: label, progress and the hint for jumping.
+  ctx.fillStyle = theme.muted;
+  ctx.font = `600 13px ${theme.fontUi}`;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillText('TIMELINE', box.x, box.y);
+  ctx.textAlign = 'right';
+  ctx.fillText(total !== null ? `Bar ${cur + 1} / ${total}` : `Bar ${cur + 1}`, box.x + box.w, box.y);
+  if (total !== null) {
+    ctx.fillStyle = theme.lane;
+    ctx.fillRect(box.x, box.y + 18, box.w, 4);
+    ctx.fillStyle = theme.hitLine;
+    ctx.fillRect(box.x, box.y + 18, box.w * Math.min(1, (cur + frac) / total), 4);
+  }
+
+  const layout: MinimapLayout = { x: box.x - 6, w: box.w + 12, rows: [] };
+  let y = box.y + headerH;
+  for (let bar = start; bar < end; bar++) {
+    const isCur = bar === cur;
+    const trackH = isCur ? MINIMAP_CURRENT_TRACK_H : MINIMAP_TRACK_H;
+    const h = isCur ? bigH : smallH;
+    const ty = y + (isCur ? 8 : 4);
+    layout.rows.push({ bar, y, h });
+    drawMinimapRow(ctx, tl, bar, { trackX, trackW, y: ty, trackH }, isCur, isCur ? frac : null, bar === hoverBar, theme);
+    // Row frame for the current bar and the hovered one.
+    if (isCur || bar === hoverBar) {
+      ctx.strokeStyle = isCur ? theme.hitLine : theme.laneBorder;
+      ctx.lineWidth = isCur ? 2 : 1;
+      ctx.beginPath();
+      ctx.roundRect(box.x - 6 + 0.5, y + 0.5, box.w + 12 - 1, h - 4, 6);
+      ctx.stroke();
+    }
+    y += h;
+  }
+
+  // Legend and hint
+  const legendY = y + 10;
+  ctx.font = `600 11px ${theme.fontUi}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  let lx = box.x;
+  const items: Array<[string, string[], number]> = [
+    ['Perfect', [theme.perfect], 1],
+    ['Good', [theme.good], 1],
+    ['Miss', [theme.miss], 1],
+    ['Upcoming', [theme.L, theme.R], 0.5],
+  ];
+  for (const [label, colors, alpha] of items) {
+    ctx.globalAlpha = alpha;
+    colors.forEach((color, k) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(lx + (k * 8) / colors.length, legendY - 4, 8 / colors.length, 8);
+    });
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = theme.muted;
+    ctx.fillText(label, lx + 12, legendY);
+    lx += 12 + ctx.measureText(label).width + 14;
+  }
+  ctx.fillText('Click a bar to practice from there', box.x, legendY + 20);
+  return layout;
+}
+
+/** One minimap row: bar number, a track per hand with the bar's notes and, for the current bar, the playhead. */
+function drawMinimapRow(
+  ctx: CanvasRenderingContext2D,
+  tl: Timeline,
+  bar: number,
+  r: { trackX: number; trackW: number; y: number; trackH: number },
+  isCur: boolean,
+  frac: number | null,
+  hover: boolean,
+  theme: GameTheme,
+): void {
+  const { trackX, trackW, y, trackH } = r;
+  if (isCur || hover) {
+    ctx.fillStyle = theme.horizon;
+    ctx.fillRect(trackX - 32, y - (isCur ? 8 : 4), trackW + 38, trackH * 2 + (isCur ? 16 : 8));
+  }
+  ctx.fillStyle = theme.lane;
+  ctx.fillRect(trackX, y, trackW, trackH);
+  ctx.fillRect(trackX, y + trackH + 2, trackW, trackH);
+  ctx.strokeStyle = theme.laneBorder;
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 0.5;
+  ctx.beginPath();
+  for (let b = 1; b < tl.beatsPerBar; b++) {
+    const x = Math.round(trackX + (b / tl.beatsPerBar) * trackW) + 0.5;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y + trackH * 2 + 2);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = isCur ? theme.text : theme.muted;
+  ctx.font = `${isCur ? 700 : 600} ${isCur ? 16 : 11}px ${theme.fontUi}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(bar + 1), trackX - 8, y + trackH + 1);
+
+  const bs = tl.barStartTime(bar);
+  const barSec = tl.barStartTime(bar + 1) - bs;
+  const maxW = isCur ? 18 : 10;
+  const noteW = Math.max(2, Math.min(maxW, trackW / (tl.beatsPerBar * 4) - 2));
+  for (let i = firstNoteOfBar(tl.notes, bar); i < tl.notes.length && tl.notes[i].bar === bar; i++) {
+    const n = tl.notes[i];
+    const x = trackX + ((n.time - bs) / barSec) * trackW;
+    const ny = y + (n.hand === 'L' ? 0 : trackH + 2);
+    const j = tl.judged.get(i);
+    ctx.globalAlpha = j ? 1 : isCur ? 0.75 : 0.5;
+    ctx.fillStyle = j ? theme[j.grade] : theme[n.hand];
+    const nh = n.accent ? trackH : trackH - Math.max(3, trackH * 0.3);
+    if (isCur) {
+      ctx.beginPath();
+      ctx.roundRect(x - noteW / 2, ny + (trackH - nh) / 2, noteW, nh, 3);
+      ctx.fill();
+    } else {
+      ctx.fillRect(x - noteW / 2, ny + (trackH - nh) / 2, noteW, nh);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  if (frac !== null) {
+    const x = trackX + frac * trackW;
+    ctx.save();
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = theme.hitLine;
+    ctx.fillRect(trackX, y, x - trackX, trackH * 2 + 2);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = theme.hitLine;
+    ctx.shadowColor = theme.hitLine;
+    ctx.shadowBlur = theme.glow;
+    ctx.fillRect(x - 1.5, y - 6, 3, trackH * 2 + 14);
+    ctx.restore();
+  }
+}
+
+function drawNote(
+  ctx: CanvasRenderingContext2D,
+  note: ScheduledNote,
+  judgement: Judgement | undefined,
+  now: number,
+  laneX: Record<Hand, number>,
+  laneW: number,
+  yOf: (t: number) => number,
+  theme: GameTheme,
+): void {
+  let alpha = 1;
+  let fill: string = note.accent ? (note.hand === 'L' ? theme.LAccent : theme.RAccent) : theme[note.hand];
+  if (judgement) {
+    fill = theme[judgement.grade];
+    alpha = Math.max(0, 1 - Math.max(0, now - note.time) / FADE_SEC);
+    if (alpha <= 0) return;
+  }
+
+  ctx.globalAlpha = alpha;
+  ctx.shadowBlur = theme.glow;
+
+  // Grace notes: small notes just before the main note.
+  if (note.grace) {
+    const count = note.grace.type === 'drag' ? 2 : 1;
+    for (let k = 0; k < count; k++) {
+      const t = note.time - GRACE_OFFSET_SEC * (count - k);
+      const gx = laneX[note.grace.hand] + laneW * 0.3;
+      const gy = yOf(t);
+      ctx.fillStyle = theme[note.grace.hand];
+      ctx.shadowColor = theme[note.grace.hand];
+      roundRect(ctx, gx, gy - 5, laneW * 0.4, 10, 4);
+      ctx.fill();
+    }
+  }
+
+  const noteH = note.accent ? 28 : 20;
+  const noteW = note.accent ? laneW - 12 : laneW - 28;
+  const x = laneX[note.hand] + (laneW - noteW) / 2;
+  const y = yOf(note.time);
+  ctx.fillStyle = fill;
+  ctx.shadowColor = fill;
+  roundRect(ctx, x, y - noteH / 2, noteW, noteH, 6);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  if (note.accent) {
+    ctx.strokeStyle = theme.accentRing;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.fillStyle = theme.noteText;
+  ctx.font = `700 ${note.accent ? 18 : 14}px ${theme.fontUi}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(note.accent ? note.hand + '>' : note.hand, x + noteW / 2, y + 1);
+  ctx.globalAlpha = 1;
+}
+
+function feedbackText(j: Judgement): string {
+  if (j.offsetMs === null) return GRADE_LABEL[j.grade];
+  const ms = Math.round(j.offsetMs);
+  return `${GRADE_LABEL[j.grade]} ${ms > 0 ? '+' : ''}${ms} ms`;
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}

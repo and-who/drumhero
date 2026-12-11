@@ -1,0 +1,534 @@
+// Game session glue: wires Sequencer, Judge, AudioEngine and the input adapters together.
+// Plain TypeScript, no React. The renderer pulls snapshots via getFrame().
+import type { GameFrame, IAudioEngine, InputAdapter, RawHit, SequencerOptions } from '../core/contracts';
+import { hitSoundFor } from '../core/hitSounds';
+import { Judge } from '../core/judge';
+import type {
+  Grade,
+  Hand,
+  Hit,
+  InputKind,
+  Judgement,
+  Pattern,
+  PatternMarker,
+  RunMode,
+  RunRecord,
+  RunTimeline,
+  ScheduledNote,
+  Settings,
+  TimingWindows,
+} from '../core/model';
+import { Sequencer } from '../core/sequencer';
+import { summarize } from '../core/summary';
+
+const SCHEDULER_INTERVAL_MS = 25;
+const LOOKAHEAD_SEC = 0.15;
+const START_DELAY_SEC = 0.3;
+/** Delay before the count-in after resume or a jump (a click must not land on the count-in). */
+const RESUME_DELAY_SEC = 0.4;
+const INPUT_START_WAIT_MS = 1500;
+const FIXED_BARS = 8;
+const RECENT_MAX = 8;
+/** How long notes stay in the render list after they passed the hit line. */
+const PAST_VISIBLE_SEC = 0.5;
+/** How long strokes stay in the frame for hit feedback. */
+const STROKE_VISIBLE_SEC = 1;
+/** Endless runs: bars of the timeline generated ahead of the current bar (for the minimap). */
+const TIMELINE_AHEAD_BARS = 24;
+
+/** A stroke as played, for visual feedback. Every stroke counts, matched to a note or not. */
+export interface Stroke {
+  /** Calibrated clock time (where the stroke lands on the timeline). */
+  time: number;
+  /** Clock time when the stroke arrived (starts its feedback animation). */
+  receivedAt: number;
+  hand: Hand | null;
+  /** null = no note within reach (stray stroke). */
+  grade: Grade | null;
+}
+
+/**
+ * The run's notes ahead of time, bar by bar, for the minimap. Its times are those of the run played
+ * straight through, without pauses or jumps; only positions within a bar are meaningful.
+ */
+export interface Timeline {
+  /** All notes generated so far (the whole run for fixed runs), in time order. */
+  notes: readonly ScheduledNote[];
+  /** Latest judgement per timeline note (by its index in `notes`); a replayed bar shows its last play. */
+  judged: ReadonlyMap<number, Judgement>;
+  /** Bars covered by `notes`; null = endless (grows while playing). */
+  totalBars: number | null;
+  generatedBars: number;
+  beatsPerBar: number;
+  barStartTime(bar: number): number;
+}
+
+/** GameFrame plus extras the renderer can use (not part of the frozen contract). */
+export interface SessionFrame extends GameFrame {
+  /** Clock time where the first non-count-in bar starts. */
+  firstBarTime: number;
+  /** Clock time where the count-in bar starts (later than the run start if a song has an intro). */
+  countInTime: number;
+  /** Strokes of the last STROKE_VISIBLE_SEC, oldest first. */
+  strokes: readonly Stroke[];
+  timeline: Timeline | null;
+  /** Pattern starts in the render window (part starts of a composed song are named). */
+  patternMarkers: readonly PatternMarker[];
+  /** Timing windows of the run (for the per-hand timing meters). */
+  windows: TimingWindows;
+  /** Where the run is: bar and fraction of it played (0 during a count-in); null before the start. */
+  position: { bar: number; frac: number } | null;
+  paused: boolean;
+}
+
+export interface GameSessionOptions {
+  pattern: Pattern;
+  bpm: number;
+  mode: RunMode;
+  settings: Settings;
+  audio: IAudioEngine;
+  /** Bars of a fixed run; default 8. */
+  bars?: number;
+  /**
+   * Song levels: the music plays along so that its time `firstBeatSec` falls on the first bar.
+   * The metronome then only clicks the count-in.
+   */
+  music?: { buffer: AudioBuffer; firstBeatSec: number };
+  /** All active inputs; hits from every adapter count. */
+  inputs: InputAdapter[];
+  /** Called when a run ends and should be saved (fixed run completed, endless run stopped). */
+  onFinish: (record: RunRecord, timeline: RunTimeline) => void;
+  /** Called when a run ends without a result (fixed run stopped, or nothing was played). */
+  onAbort: () => void;
+  /** Called when the run is paused or continues (also when it pauses because the page was hidden). */
+  onPausedChange?: (paused: boolean) => void;
+}
+
+export function calibrationFor(settings: Settings, kind: InputKind): number {
+  return kind === 'mic' ? 0 : settings.calibrationMs[kind];
+}
+
+/** The input kind that produced most hits; the first adapter's kind if there were none. */
+function mainInputKind(hits: readonly Hit[], fallback: InputKind): InputKind {
+  const counts = new Map<InputKind, number>();
+  for (const h of hits) counts.set(h.source, (counts.get(h.source) ?? 0) + 1);
+  let best = fallback;
+  for (const [kind, n] of counts) if (n > (counts.get(best) ?? 0)) best = kind;
+  return best;
+}
+
+/** Index of the first note in bar `bar` or later (notes are in time order, so bars are ascending). */
+export function firstNoteOfBar(notes: readonly ScheduledNote[], bar: number): number {
+  let lo = 0;
+  let hi = notes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (notes[mid].bar < bar) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * One stretch of the run played without interruption: it starts with a count-in at `fromBar`.
+ * The run starts with one segment; resume and jumps start a new one.
+ */
+interface Segment {
+  fromBar: number;
+  /** Index of the segment's first note (indices continue across segments). */
+  firstIndex: number;
+  /** Index in the timeline of the note that matches the segment's first note. */
+  timelineFirst: number;
+}
+
+export class GameSession {
+  private readonly opts: GameSessionOptions;
+  /** Generates the current segment. */
+  private sequencer: Sequencer | null = null;
+  private segment: Segment | null = null;
+  /** Options shared by all segments and the timeline. */
+  private seqBase: Omit<SequencerOptions, 'startTime' | 'fromBar' | 'firstIndex'> | null = null;
+  private judge: Judge | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly notes: ScheduledNote[] = [];
+  /** Index into `notes` of the first note that may still be visible. */
+  private visibleStart = 0;
+  /** Index of the next note a new segment starts with. */
+  private nextIndex = 0;
+  private readonly judged = new Map<number, Judgement>();
+  private readonly recent: Judgement[] = [];
+  private startedAt = '';
+  private countInTime = Infinity;
+  private strokes: Stroke[] = [];
+  /** A second sequencer for the whole run, played straight through, generates the notes for the minimap. */
+  private preview: Sequencer | null = null;
+  private readonly timelineNotes: ScheduledNote[] = [];
+  private timelineBars = 0;
+  /** Note index → index of the matching timeline note. */
+  private readonly timelineIndex = new Map<number, number>();
+  private readonly timelineJudged = new Map<number, Judgement>();
+  private pausedAt: { bar: number; frac: number } | null = null;
+  private state: 'idle' | 'starting' | 'running' | 'paused' | 'done' = 'idle';
+
+  constructor(opts: GameSessionOptions) {
+    this.opts = opts;
+  }
+
+  async start(): Promise<void> {
+    if (this.state !== 'idle') return;
+    this.state = 'starting';
+    const { pattern, bpm, mode, settings, audio, inputs } = this.opts;
+
+    // Start the inputs first (MIDI access can take a moment), then place the run on the clock.
+    // A failing input (e.g. MIDI access denied) is skipped as long as another one works; one that
+    // is still starting after INPUT_START_WAIT_MS (e.g. an unanswered permission prompt) joins late.
+    const errors: unknown[] = [];
+    const started = inputs.map((i) =>
+      i.start((raw) => this.handleRawHit(raw, i.kind)).then(
+        () => true,
+        (err: unknown) => {
+          console.warn(`Input ${i.kind} unavailable:`, err);
+          errors.push(err);
+          return false;
+        },
+      ),
+    );
+    const ok = await Promise.race([
+      Promise.all(started),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), INPUT_START_WAIT_MS)),
+    ]);
+    const noneWorks = ok !== null && !ok.some(Boolean);
+    if (this.isDone() || noneWorks) {
+      // Disposed while waiting, or no input works.
+      for (const i of inputs) i.stop();
+      this.state = 'done';
+      if (noneWorks) throw errors[0] ?? new Error('No input available');
+      return;
+    }
+
+    audio.setVolumes(settings.volumes);
+    const { music } = this.opts;
+    // A song intro longer than the count-in bar delays the count-in, so the music starts from 0.
+    const countInSec = ((pattern.timeSignature[0] * 4) / pattern.timeSignature[1]) * (60 / bpm);
+    const introSec = music ? Math.max(0, music.firstBeatSec - countInSec) : 0;
+    this.seqBase = {
+      pattern,
+      bpm,
+      bars: mode === 'fixed' ? (this.opts.bars ?? FIXED_BARS) : null,
+      ramp: mode === 'endless' ? settings.tempo.endlessRamp : null,
+      clickGrid: settings.clickGrid,
+      clicks: music ? 'countIn' : 'all',
+    };
+    this.preview = new Sequencer({ ...this.seqBase, startTime: 0 });
+    this.judge = new Judge(settings.windows, inputs.some((i) => i.handAware));
+    this.startedAt = new Date().toISOString();
+    this.startSegment(0, START_DELAY_SEC + introSec);
+    document.addEventListener('visibilitychange', this.handleVisibility);
+  }
+
+  /** Esc / user stop: endless runs are finished and saved, fixed runs are aborted. */
+  stop(): void {
+    if (this.state === 'done' || this.state === 'idle') return;
+    if (this.state === 'starting') {
+      this.dispose();
+      this.opts.onAbort();
+      return;
+    }
+    if (this.opts.mode === 'endless') this.finish();
+    else this.abort();
+  }
+
+  /** Stops playing where the run is. Notes that are not judged yet are dropped, not missed. */
+  pause(): void {
+    if (this.state !== 'running') return;
+    this.pausedAt = this.position(this.opts.audio.now());
+    this.interrupt();
+    this.state = 'paused';
+    this.opts.onPausedChange?.(true);
+  }
+
+  /** Continues at the start of the bar the run was paused in, after a count-in. */
+  resume(): void {
+    if (this.state !== 'paused' || !this.pausedAt) return;
+    this.jumpTo(this.pausedAt.bar);
+  }
+
+  /**
+   * Continues at the start of `bar` (fixed runs: any bar; endless runs: any bar already in the
+   * timeline), after a count-in. Works while playing and while paused.
+   */
+  jumpTo(bar: number): void {
+    if (this.state !== 'running' && this.state !== 'paused') return;
+    const last = (this.seqBase?.bars ?? this.timelineBars) - 1;
+    const target = Math.max(0, Math.min(last, Math.floor(bar)));
+    const wasPaused = this.state === 'paused';
+    if (!wasPaused) this.interrupt();
+    this.pausedAt = null;
+    this.startSegment(target, RESUME_DELAY_SEC);
+    if (wasPaused) this.opts.onPausedChange?.(false);
+  }
+
+  isPaused(): boolean {
+    return this.state === 'paused';
+  }
+
+  /** Tears everything down without calling any callback (e.g. on unmount). */
+  dispose(): void {
+    if (this.state === 'done') return;
+    const hadInputs = this.state === 'running' || this.state === 'paused';
+    this.state = 'done';
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+    document.removeEventListener('visibilitychange', this.handleVisibility);
+    // While 'starting', start() stops the inputs itself once they have started.
+    if (hadInputs) for (const i of this.opts.inputs) i.stop();
+    try {
+      this.opts.audio.cancelScheduled();
+    } catch {
+      // audio may never have been started
+    }
+  }
+
+  getFrame(): SessionFrame {
+    const { audio, settings } = this.opts;
+    const now = audio.now();
+    const seq = this.sequencer;
+    const leadTimeSec = settings.leadTimeSec;
+    if (!seq) {
+      return {
+        now,
+        leadTimeSec,
+        visibleNotes: [],
+        judged: this.judged,
+        recent: this.recent,
+        countIn: true,
+        bpm: this.opts.bpm,
+        bar: 0,
+        firstBarTime: Infinity,
+        countInTime: Infinity,
+        strokes: this.strokes,
+        timeline: null,
+        patternMarkers: [],
+        windows: settings.windows,
+        position: null,
+        paused: false,
+      };
+    }
+
+    // Drop notes that are long gone from the front of the render window.
+    while (this.visibleStart < this.notes.length && this.notes[this.visibleStart].time < now - PAST_VISIBLE_SEC) {
+      this.visibleStart++;
+    }
+    const visibleNotes: ScheduledNote[] = [];
+    for (let i = this.visibleStart; i < this.notes.length; i++) {
+      const n = this.notes[i];
+      if (n.time > now + leadTimeSec) break;
+      visibleNotes.push(n);
+    }
+
+    const paused = this.state === 'paused';
+    const position = this.position(now);
+    return {
+      now,
+      leadTimeSec,
+      visibleNotes,
+      judged: this.judged,
+      recent: this.recent,
+      countIn: !paused && now < seq.firstBarTime,
+      bpm: paused ? seq.bpmAt(seq.barStartTime(position.bar)) : seq.bpmAt(Math.min(now, seq.endTime)),
+      bar: position.bar,
+      firstBarTime: seq.firstBarTime,
+      countInTime: this.countInTime,
+      strokes: this.strokes,
+      timeline: this.timeline(),
+      patternMarkers: seq.patternMarkers(now - PAST_VISIBLE_SEC, now + leadTimeSec),
+      windows: settings.windows,
+      position,
+      paused,
+    };
+  }
+
+  /** Bar and fraction of it at clock time `now`; during a count-in the bar about to start. */
+  private position(now: number): { bar: number; frac: number } {
+    if (this.state === 'paused' && this.pausedAt) return this.pausedAt;
+    const seq = this.sequencer;
+    const seg = this.segment;
+    if (!seq || !seg) return { bar: 0, frac: 0 };
+    if (now < seq.firstBarTime) return { bar: seg.fromBar, frac: 0 };
+    const last = (this.seqBase?.bars ?? Infinity) - 1;
+    let bar = seg.fromBar;
+    while (bar < last && seq.barStartTime(bar + 1) <= now) bar++;
+    const start = seq.barStartTime(bar);
+    const frac = Math.min(1, (now - start) / (seq.barStartTime(bar + 1) - start));
+    return { bar, frac };
+  }
+
+  private timeline(): Timeline | null {
+    const preview = this.preview;
+    if (!preview) return null;
+    const { pattern } = this.opts;
+    return {
+      notes: this.timelineNotes,
+      judged: this.timelineJudged,
+      totalBars: Number.isFinite(preview.endTime) ? this.timelineBars : null,
+      generatedBars: this.timelineBars,
+      beatsPerBar: (pattern.timeSignature[0] * 4) / pattern.timeSignature[1],
+      barStartTime: (bar) => preview.barStartTime(bar),
+    };
+  }
+
+  /** Generates the preview up to TIMELINE_AHEAD_BARS past `bar` (fixed runs: up to the end). */
+  private extendTimeline(bar: number): void {
+    const preview = this.preview;
+    if (!preview) return;
+    const fixedBars = this.opts.mode === 'fixed' ? (this.opts.bars ?? FIXED_BARS) : null;
+    const target = fixedBars ?? bar + TIMELINE_AHEAD_BARS;
+    if (target <= this.timelineBars) return;
+    for (const n of preview.notesUntil(preview.barStartTime(target))) this.timelineNotes.push(n);
+    this.timelineBars = target;
+  }
+
+  /** Places a new segment on the clock: a count-in `delaySec` from now, then bar `fromBar` onward. */
+  private startSegment(fromBar: number, delaySec: number): void {
+    const { audio, music } = this.opts;
+    const base = this.seqBase;
+    const preview = this.preview;
+    if (!base || !preview) return;
+    const startTime = audio.now() + delaySec;
+    this.sequencer = new Sequencer({ ...base, startTime, fromBar, firstIndex: this.nextIndex });
+    this.extendTimeline(fromBar);
+    this.segment = { fromBar, firstIndex: this.nextIndex, timelineFirst: firstNoteOfBar(this.timelineNotes, fromBar) };
+    this.countInTime = startTime;
+    if (music) {
+      // Songs have a fixed tempo, so the music position of a bar follows from the straight run.
+      const barSec = preview.barStartTime(fromBar) - preview.barStartTime(0);
+      audio.playMusic(music.buffer, this.sequencer.firstBarTime - barSec - music.firstBeatSec);
+    }
+    this.state = 'running';
+    if (this.timer !== null) clearInterval(this.timer);
+    this.tick();
+    this.timer = setInterval(this.tick, SCHEDULER_INTERVAL_MS);
+  }
+
+  /** Ends the current segment: judges what is due, drops the rest and silences everything scheduled. */
+  private interrupt(): void {
+    const judge = this.judge;
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+    this.opts.audio.cancelScheduled();
+    if (!judge) return;
+    for (const j of judge.advance(this.opts.audio.now())) this.record(j);
+    judge.dropPending();
+    const kept = this.notes.filter((n) => this.judged.has(n.index));
+    this.notes.length = 0;
+    this.notes.push(...kept);
+    this.visibleStart = 0;
+  }
+
+  private readonly handleRawHit = (raw: RawHit, kind: InputKind): void => {
+    if (this.state !== 'running' || !this.judge) return;
+    const { audio, settings } = this.opts;
+    // Sound first: latency matters more than anything else here.
+    audio.playHit(raw.velocity !== null && raw.velocity >= 0.8, hitSoundFor(settings.sounds, kind, raw.hand, raw.midiNote));
+    const hit: Hit = {
+      hand: raw.hand,
+      time: audio.perfToAudioTime(raw.perfTimeMs) - calibrationFor(settings, kind) / 1000,
+      velocity: raw.velocity,
+      source: kind,
+    };
+    const j = this.judge.onHit(hit);
+    if (j) this.record(j);
+    const now = audio.now();
+    this.strokes = this.strokes.filter((st) => now - st.receivedAt < STROKE_VISIBLE_SEC);
+    this.strokes.push({ time: hit.time, receivedAt: now, hand: hit.hand, grade: j?.grade ?? null });
+  };
+
+  /** A hidden page pauses the run; it continues with the button. */
+  private readonly handleVisibility = (): void => {
+    if (document.visibilityState === 'hidden') this.pause();
+  };
+
+  private readonly tick = (): void => {
+    if (this.state !== 'running' || !this.sequencer || !this.judge || !this.segment) return;
+    const { audio, settings } = this.opts;
+    const seq = this.sequencer;
+    const seg = this.segment;
+    const now = audio.now();
+    const missSec = settings.windows.missMs / 1000;
+
+    for (const click of seq.clicksUntil(now + LOOKAHEAD_SEC)) audio.scheduleClick(click);
+
+    const newNotes = seq.notesUntil(now + settings.leadTimeSec + missSec);
+    if (newNotes.length > 0) {
+      this.judge.addNotes(newNotes);
+      if (this.opts.mode === 'endless') this.extendTimeline(newNotes[newNotes.length - 1].bar);
+      for (const n of newNotes) {
+        this.notes.push(n);
+        this.timelineIndex.set(n.index, seg.timelineFirst + (n.index - seg.firstIndex));
+        this.nextIndex = n.index + 1;
+        audio.schedulePreview(n);
+      }
+    }
+
+    for (const j of this.judge.advance(now)) this.record(j);
+
+    if (this.opts.mode === 'fixed' && now > seq.endTime + missSec) this.finish();
+  };
+
+  private isDone(): boolean {
+    return this.state === 'done';
+  }
+
+  private record(j: Judgement): void {
+    this.judged.set(j.noteIndex, j);
+    const tl = this.timelineIndex.get(j.noteIndex);
+    if (tl !== undefined) this.timelineJudged.set(tl, j);
+    this.recent.push(j);
+    if (this.recent.length > RECENT_MAX) this.recent.shift();
+  }
+
+  private abort(): void {
+    this.dispose();
+    this.opts.onAbort();
+  }
+
+  private finish(): void {
+    if ((this.state !== 'running' && this.state !== 'paused') || !this.judge || !this.preview) return;
+    const { audio, inputs, pattern, mode, bpm } = this.opts;
+    const judge = this.judge;
+    const preview = this.preview;
+    if (this.state === 'running') for (const j of judge.advance(audio.now())) this.record(j);
+    this.dispose();
+
+    // Only notes that were actually judged count (endless runs stop mid-stream).
+    const notes = this.notes.filter((n) => this.judged.has(n.index));
+    if (notes.length === 0) {
+      this.opts.onAbort();
+      return;
+    }
+    const judgements = [...judge.judgements];
+    const record: RunRecord = {
+      formatVersion: 1,
+      id: crypto.randomUUID(),
+      patternId: pattern.id,
+      mode,
+      startBpm: bpm,
+      endBpm: notes[notes.length - 1].bpm,
+      startedAt: this.startedAt,
+      inputKind: mainInputKind(judge.hits, inputs[0]?.kind ?? 'keyboard'),
+      hits: [...judge.hits],
+      judgements,
+      summary: summarize(judgements, notes),
+    };
+    // The result timeline shows the run played straight through: each note at its place in the
+    // timeline, so a bar played several times shows every play on top of each other.
+    const timelineNotes = notes.map((n) => {
+      const tl = this.timelineIndex.get(n.index);
+      return tl === undefined ? n : { ...n, time: this.timelineNotes[tl].time };
+    });
+    // Fixed runs show every bar (also trailing rests); endless runs end with the last bar played.
+    const bars = mode === 'fixed' ? (this.opts.bars ?? FIXED_BARS) : notes.reduce((max, n) => Math.max(max, n.bar), 0) + 1;
+    const barStarts = Array.from({ length: bars + 1 }, (_, bar) => preview.barStartTime(bar));
+    this.opts.onFinish(record, { notes: timelineNotes, barStarts });
+  }
+}

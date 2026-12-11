@@ -1,0 +1,67 @@
+import type { BarStats, Grade, Hand, HandTiming, Judgement, RunSummary, ScheduledNote, Settings, Tier } from './model';
+
+const WEIGHTS: Record<Grade, number> = { perfect: 100, good: 70, miss: 0, wrongHand: 0 };
+
+/** Weighted accuracy over all notes (unjudged notes count as 0), tier, counts and per-hand timing. */
+export function summarize(judgements: readonly Judgement[], notes: readonly ScheduledNote[]): RunSummary {
+  const counts: Record<Grade, number> = { perfect: 0, good: 0, miss: 0, wrongHand: 0 };
+  const offsets: Record<Hand, number[]> = { L: [], R: [] };
+  const handOf = new Map(notes.map((n) => [n.index, n.hand]));
+  let points = 0;
+
+  for (const j of judgements) {
+    counts[j.grade]++;
+    points += WEIGHTS[j.grade];
+    const hand = handOf.get(j.noteIndex);
+    if (hand && j.offsetMs != null) offsets[hand].push(j.offsetMs);
+  }
+
+  const totalNotes = notes.length;
+  const accuracy = totalNotes > 0 ? points / totalNotes : 0;
+  return { totalNotes, counts, accuracy, tier: tierFor(accuracy), timing: { L: handTiming(offsets.L), R: handTiming(offsets.R) } };
+}
+
+/** Counts and weighted accuracy per bar, for bars 0..bars-1 (bars without notes get accuracy null). */
+export function barStats(judgements: readonly Judgement[], notes: readonly ScheduledNote[], bars: number): BarStats[] {
+  const stats: BarStats[] = Array.from({ length: bars }, (_, bar) => ({
+    bar,
+    totalNotes: 0,
+    counts: { perfect: 0, good: 0, miss: 0, wrongHand: 0 },
+    accuracy: null,
+  }));
+  const points = new Array<number>(bars).fill(0);
+  const barOf = new Map<number, number>();
+  for (const n of notes) {
+    if (n.bar < 0 || n.bar >= bars) continue;
+    barOf.set(n.index, n.bar);
+    stats[n.bar].totalNotes++;
+  }
+  for (const j of judgements) {
+    const bar = barOf.get(j.noteIndex);
+    if (bar === undefined) continue;
+    stats[bar].counts[j.grade]++;
+    points[bar] += WEIGHTS[j.grade];
+  }
+  for (const s of stats) if (s.totalNotes > 0) s.accuracy = points[s.bar] / s.totalNotes;
+  return stats;
+}
+
+export function tierFor(accuracy: number): Tier {
+  return accuracy >= 95 ? 'S' : accuracy >= 90 ? 'A' : accuracy >= 80 ? 'B' : 'C';
+}
+
+/** Mean and sample standard deviation of signed offsets. */
+function handTiming(xs: number[]): HandTiming {
+  const count = xs.length;
+  if (count === 0) return { meanOffsetMs: null, stdDevMs: null, count };
+  const mean = xs.reduce((a, b) => a + b, 0) / count;
+  if (count < 2) return { meanOffsetMs: mean, stdDevMs: null, count };
+  const variance = xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (count - 1);
+  return { meanOffsetMs: mean, stdDevMs: Math.sqrt(variance), count };
+}
+
+/** Returns bpm + suggestStepBpm if accuracy >= suggestThreshold, else null. */
+export function suggestBpm(summary: RunSummary, bpm: number, settings: Settings): number | null {
+  const { suggestThreshold, suggestStepBpm } = settings.tempo;
+  return summary.accuracy >= suggestThreshold ? bpm + suggestStepBpm : null;
+}
