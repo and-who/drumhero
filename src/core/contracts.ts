@@ -48,6 +48,8 @@ export interface SequencerOptions {
    */
   plan?: (bar: number) => BarPlan;
   clickGrid: ClickGrid;
+  /** Manual tempo change: BPM added to every bar (on top of ramp or plan); default 0. */
+  tempoShift?: number;
 }
 
 /**
@@ -59,7 +61,7 @@ export interface ISequencer {
   notesUntil(untilTime: number): ScheduledNote[];
   /** Returns all not-yet-returned clicks with time < untilTime, in time order (includes count-in). */
   clicksUntil(untilTime: number): ScheduledClick[];
-  /** Time when the last bar ends; Infinity in endless mode. */
+  /** Time when the last bar ends; Infinity in endless mode. Moves with setTempoShift. */
   readonly endTime: number;
   /** Time when the first (non-count-in) bar starts. */
   readonly firstBarTime: number;
@@ -71,6 +73,10 @@ export interface ISequencer {
   patternMarkers(fromTime: number, toTime: number): PatternMarker[];
   /** Pattern and tempo changes with fromTime <= time <= toTime, in time order (the run's start is none). */
   changes(fromTime: number, toTime: number): PlannedChange[];
+  /** Sets the manual tempo change (BPM) for every bar not generated yet. */
+  setTempoShift(shift: number): void;
+  /** Tempo of the next bar not generated yet. */
+  upcomingBpm(): number;
 }
 
 /**

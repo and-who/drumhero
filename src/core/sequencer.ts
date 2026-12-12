@@ -20,7 +20,6 @@ type BarMarker = PatternMarker & { change: string | null };
  * Bars are computed incrementally, so tempo ramps change exactly at bar boundaries.
  */
 export class Sequencer implements ISequencer {
-  readonly endTime: number;
   readonly firstBarTime: number;
 
   private readonly opts: SequencerOptions;
@@ -31,6 +30,10 @@ export class Sequencer implements ISequencer {
   /** Next bar to generate (fromBar - 1 = count-in). */
   private nextBar: number;
   private noteIndex: number;
+  /** Manual tempo change for the bars not generated yet (see setTempoShift). */
+  private tempoShift: number;
+  /** tempoShifts[i] = tempo change bar fromBar + i was generated with. */
+  private readonly tempoShifts: number[];
   private pendingNotes: ScheduledNote[] = [];
   private pendingClicks: ScheduledClick[] = [];
 
@@ -41,9 +44,33 @@ export class Sequencer implements ISequencer {
     this.fromBar = opts.fromBar ?? 0;
     this.nextBar = this.fromBar - 1;
     this.noteIndex = opts.firstIndex ?? 0;
+    this.tempoShift = opts.tempoShift ?? 0;
+    // The first bar keeps the tempo of its count-in.
+    this.tempoShifts = [this.tempoShift];
     this.barStarts = [opts.startTime];
     this.firstBarTime = this.barStart(this.fromBar);
-    this.endTime = opts.bars == null ? Infinity : this.barStart(opts.bars);
+  }
+
+  get endTime(): number {
+    return this.opts.bars == null ? Infinity : this.barStart(this.opts.bars);
+  }
+
+  /**
+   * Manual tempo change: `shift` BPM are added to every bar that is not generated yet (generated
+   * bars and the first bar keep their tempo). Later bar starts move accordingly.
+   */
+  setTempoShift(shift: number): void {
+    if (shift === this.tempoShift) return;
+    this.tempoShift = shift;
+    // Starts up to the first bar not generated yet stay; the ones after depend on the new tempo.
+    const keep = Math.max(1, this.nextBar - this.fromBar + 1) + 1;
+    if (this.barStarts.length > keep) this.barStarts.length = keep;
+  }
+
+  /** Tempo of the next bar not generated yet: the first one a tempo change can still reach. */
+  upcomingBpm(): number {
+    const last = this.opts.bars == null ? Infinity : this.opts.bars - 1;
+    return this.barBpm(Math.min(last, Math.max(this.nextBar, this.fromBar)));
   }
 
   notesUntil(untilTime: number): ScheduledNote[] {
@@ -146,7 +173,8 @@ export class Sequencer implements ISequencer {
   }
 
   private barBpm(bar: number): number {
-    return this.content(bar).bpm;
+    const k = Math.max(bar, this.fromBar) - this.fromBar;
+    return this.content(bar).bpm + (this.tempoShifts[k] ?? this.tempoShift);
   }
 
   /** Start time of bar `bar` (fromBar - 1 = count-in), extending the cache as needed. */
@@ -168,7 +196,9 @@ export class Sequencer implements ISequencer {
 
   private generateBar(bar: number): void {
     const { clickGrid } = this.opts;
-    const { pattern, offset, bpm } = this.content(bar);
+    if (bar - this.fromBar === this.tempoShifts.length) this.tempoShifts.push(this.tempoShift);
+    const { pattern, offset } = this.content(bar);
+    const bpm = this.barBpm(bar);
     const start = this.barStart(bar);
     const beat = 60 / bpm;
     const countIn = bar < this.fromBar;

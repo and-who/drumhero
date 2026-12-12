@@ -160,3 +160,29 @@ describe('Challenge', () => {
     expect(challengeStages(built.pattern).map((s) => s.id)).toEqual([single.id, paradiddle.id, single.id]);
   });
 });
+
+describe('Challenge.shiftTempo', () => {
+  it('changes the start tempo before the first bar', () => {
+    const c = new Challenge([single], 100, settings);
+    expect(c.shiftTempo(-3)).toBe(97);
+    expect(level(c, 0)).toEqual([0, 97]);
+  });
+
+  it('changes the level from the first bar not planned yet and restarts the accuracy window', () => {
+    const c = new Challenge([single], 100, settings);
+    let bar = play(c, 0, [95]); // bars 0..1 planned
+    expect(c.shiftTempo(2)).toBe(102);
+    expect(c.shiftTempo(1)).toBe(103);
+    expect(level(c, 1)).toEqual([0, 100]);
+    expect(level(c, 2)).toEqual([0, 103]);
+    bar = play(c, bar, [95, 95]); // bar 1 at the old level does not count
+    expect(c.result()).toBeNull();
+    play(c, bar, [95]);
+    expect(c.result()).toMatchObject({ maxBpm: 103 });
+  });
+
+  it('stays within the tempo limits', () => {
+    const c = new Challenge([single], CHALLENGE_MAX_BPM, settings);
+    expect(c.shiftTempo(5)).toBe(CHALLENGE_MAX_BPM);
+  });
+});

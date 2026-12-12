@@ -1,7 +1,7 @@
 // Game session glue: wires Sequencer, Judge, AudioEngine and the input adapters together.
 // Plain TypeScript, no React. The renderer pulls snapshots via getFrame().
 import type { GameFrame, IAudioEngine, InputAdapter, RawHit, SequencerOptions } from '../core/contracts';
-import { ANNOUNCE_BARS, Challenge, challengeStages } from '../core/challenge';
+import { ANNOUNCE_BARS, Challenge, CHALLENGE_MAX_BPM, CHALLENGE_MIN_BPM, challengeStages } from '../core/challenge';
 import { passHighscores, type ChallengeBests } from '../core/scores';
 import { comboDrone, comboGuideVolume, comboReverb, emptyCombo, updateCombo, type Combo } from '../core/combo';
 import { Judge } from '../core/judge';
@@ -107,6 +107,8 @@ export interface SessionFrame extends GameFrame {
   challenge: boolean;
   /** Challenge runs: the latest new highscore, null before the first one. */
   highscore: HighscoreFlash | null;
+  /** Tempo a manual tempo change is heading for, until a bar plays at it; null = none pending. */
+  tempoTarget: number | null;
 }
 
 export interface GameSessionOptions {
@@ -207,6 +209,10 @@ export class GameSession {
   /** Challenge runs: highscores to beat (updated when the run beats them) and the latest one beaten. */
   private challengeBests: ChallengeBests | null = null;
   private highscore: HighscoreFlash | null = null;
+  /** Manual tempo change in BPM (not in challenge runs, which change their level instead). */
+  private tempoShift = 0;
+  /** Tempo the latest manual change is heading for, until a bar plays at it. */
+  private tempoTarget: number | null = null;
   private state: 'idle' | 'starting' | 'running' | 'paused' | 'done' = 'idle';
 
   constructor(opts: GameSessionOptions) {
@@ -308,6 +314,27 @@ export class GameSession {
     if (wasPaused) this.opts.onPausedChange?.(false);
   }
 
+  /**
+   * Manual tempo change by `delta` BPM, from the next bar not generated yet (challenge runs: the next
+   * bar not planned yet). While paused it applies when the run continues.
+   */
+  changeTempo(delta: number): void {
+    if (this.state !== 'running' && this.state !== 'paused') return;
+    if (this.challenge) {
+      this.tempoTarget = this.challenge.shiftTempo(delta);
+      return;
+    }
+    const { bpm } = this.opts;
+    const target = Math.max(CHALLENGE_MIN_BPM, Math.min(CHALLENGE_MAX_BPM, bpm + this.tempoShift + delta));
+    this.tempoShift = target - bpm;
+    if (this.seqBase) this.seqBase.tempoShift = this.tempoShift;
+    // While paused the frame shows the new tempo already.
+    if (this.state === 'running' && this.sequencer) {
+      this.sequencer.setTempoShift(this.tempoShift);
+      this.tempoTarget = this.sequencer.upcomingBpm();
+    }
+  }
+
   isPaused(): boolean {
     return this.state === 'paused';
   }
@@ -356,6 +383,7 @@ export class GameSession {
         announcement: null,
         challenge: this.challenge !== null,
         highscore: null,
+        tempoTarget: null,
       };
     }
 
@@ -372,6 +400,8 @@ export class GameSession {
 
     const paused = this.state === 'paused';
     const position = this.position(now);
+    const bpm = paused ? this.pausedBpm(position.bar) : seq.bpmAt(Math.min(now, seq.endTime));
+    if (this.tempoTarget !== null && bpm === this.tempoTarget) this.tempoTarget = null;
     return {
       now,
       leadTimeSec,
@@ -379,7 +409,7 @@ export class GameSession {
       judged: this.judged,
       recent: this.recent,
       countIn: !paused && now < seq.firstBarTime,
-      bpm: paused ? seq.bpmAt(seq.barStartTime(position.bar)) : seq.bpmAt(Math.min(now, seq.endTime)),
+      bpm,
       bar: position.bar,
       firstBarTime: seq.firstBarTime,
       countInTime: this.countInTime,
@@ -392,7 +422,15 @@ export class GameSession {
       announcement: paused ? null : this.announcement(seq, now),
       challenge: this.challenge !== null,
       highscore: this.highscore,
+      tempoTarget: this.tempoTarget,
     };
+  }
+
+  /** Tempo the run continues with at `bar` (with the manual tempo change made while paused). */
+  private pausedBpm(bar: number): number {
+    const preview = this.preview;
+    if (!preview) return this.opts.bpm;
+    return preview.bpmAt(preview.barStartTime(bar)) + this.tempoShift;
   }
 
   /** The change to announce at `now`: the next one, or the last one while it fades out. */

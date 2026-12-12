@@ -29,6 +29,7 @@ type RenderFrame = GameFrame & {
   announcement?: Announcement | null;
   challenge?: boolean;
   highscore?: HighscoreFlash | null;
+  tempoTarget?: number | null;
 };
 
 /** Where the minimap rows were drawn in the last frame (CSS px), for clicks; written by the renderer. */
@@ -89,6 +90,10 @@ const METER_PERFECT_FLASH_SEC = 0.35;
 const METER_TICK_SEC = 1;
 /** Seconds the tempo-up banner and HUD highlight stay visible after the BPM rises. */
 const TEMPO_FLASH_SEC = 2.2;
+/** How much the BPM grows when the tempo changes. */
+const BPM_PULSE = 0.25;
+/** Room for the tempo buttons right of the BPM (gap, buttons, gap; see `.game-tempo` in styles.css). */
+const TEMPO_BUTTONS_W = 48;
 /** Announcement text: font size from far ahead to the change, and how long it fades out after it. */
 const ANNOUNCE_MIN_PX = 16;
 const ANNOUNCE_MAX_PX = 56;
@@ -214,10 +219,12 @@ export function startRenderer(
     feedback: { L: null, R: null },
   };
   // The combo effects outside the canvas (pulsing borders, screen edge) follow `--combo-pulse` in CSS,
-  // the controls above the minimap take its width from `--minimap-width`.
+  // the controls above the minimap take its width from `--minimap-width`, the tempo buttons sit
+  // right of the BPM at `--bpm-width`.
   const host = canvas.parentElement;
   let lastPulse = '';
   let lastMinimapW = '';
+  let lastBpmW = '';
 
   const draw = () => {
     if (!running) return;
@@ -246,6 +253,9 @@ export function startRenderer(
       else host.style.removeProperty('--minimap-width');
     }
     lastMinimapW = minimapW;
+    const bpmW = `${Math.round(out.bpmW)}px`;
+    if (host && bpmW !== lastBpmW) host.style.setProperty('--bpm-width', bpmW);
+    lastBpmW = bpmW;
   };
   raf = requestAnimationFrame(draw);
 
@@ -264,7 +274,7 @@ function render(
   meters: Meters,
   theme: GameTheme,
   state: RenderState,
-): { pulse: number; minimapW: number | null } {
+): { pulse: number; minimapW: number | null; bpmW: number } {
   const { now, leadTimeSec } = f;
   const bpm = Math.round(f.bpm);
   if (tempo.lastBpm !== null && bpm !== tempo.lastBpm && !f.countIn) {
@@ -383,8 +393,19 @@ function render(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   const bpmText = `${bpm} BPM`;
+  // Room for the BPM at its largest pulse; the tempo buttons (HTML) follow, the delta after them.
+  const bpmW = ctx.measureText(bpmText).width * (1 + BPM_PULSE);
+  // A manual tempo change shows where it is heading right away; the flash follows when it happens.
+  const target = f.tempoTarget == null ? null : Math.round(f.tempoTarget);
+  const pending = target !== null && target !== bpm;
+  if (pending) {
+    ctx.font = `700 22px ${theme.fontDisplay}`;
+    ctx.fillStyle = target < bpm ? theme.miss : theme.hitLine;
+    ctx.fillText(`${deltaText(target - bpm).slice(2)} → ${target}`, 28 + bpmW + TEMPO_BUTTONS_W, 32);
+    ctx.font = `700 34px ${theme.fontDisplay}`;
+  }
   if (tempoFlash > 0) {
-    const pulse = 1 + 0.25 * Math.max(0, 1 - tempoAge / 0.4);
+    const pulse = 1 + BPM_PULSE * Math.max(0, 1 - tempoAge / 0.4);
     ctx.translate(28, 24);
     ctx.scale(pulse, pulse);
     ctx.fillStyle = theme.hitLine;
@@ -393,8 +414,8 @@ function render(
     ctx.fillText(bpmText, 0, 0);
     ctx.shadowBlur = 0;
     ctx.font = `700 22px ${theme.fontDisplay}`;
-    ctx.globalAlpha = tempoFlash;
-    ctx.fillText(deltaText(tempo.delta), ctx.measureText(bpmText).width * (34 / 22) + 12, 8);
+    ctx.globalAlpha = pending ? 0 : tempoFlash;
+    ctx.fillText(deltaText(tempo.delta), (bpmW + TEMPO_BUTTONS_W) / pulse, 8);
   } else {
     ctx.fillStyle = theme.text;
     ctx.fillText(bpmText, 28, 24);
@@ -447,7 +468,7 @@ function render(
     ctx.font = `700 96px ${theme.fontDisplay}`;
     ctx.fillText(!intro && remaining !== null && remaining > 0 ? String(remaining) : 'Get ready', w / 2, h / 2 - 60);
   }
-  return { pulse, minimapW: minimapW >= MINIMAP_MIN_WIDTH ? minimapW : null };
+  return { pulse, minimapW: minimapW >= MINIMAP_MIN_WIDTH ? minimapW : null, bpmW };
 }
 
 /**

@@ -206,4 +206,28 @@ describe('Sequencer', () => {
     ]);
     expect(seq.patternMarkers(9.9, 10.1)).toEqual([{ time: 10, partStart: true, label: 'Single Paradiddle' }]);
   });
+
+  it('changes the tempo from the first bar not generated yet', () => {
+    const seq = new Sequencer({ pattern: single, bpm: 120, startTime: 0, bars: 4, clickGrid: 'quarter' });
+    seq.notesUntil(2.1); // generates bar 0
+    expect(seq.endTime).toBe(10);
+    expect(seq.upcomingBpm()).toBe(120);
+    seq.setTempoShift(-60); // 60 BPM: 4s per bar
+    expect(seq.upcomingBpm()).toBe(60);
+    expect(seq.bpmAt(3)).toBe(120);
+    expect(seq.barStartTime(1)).toBe(4);
+    expect(seq.barStartTime(2)).toBe(8);
+    expect(seq.endTime).toBe(16);
+    const notes = seq.notesUntil(Infinity).filter((n) => n.bar > 0);
+    expect(notes[0]).toMatchObject({ bar: 1, time: 4, bpm: 60 });
+    expect(notes[1].time).toBeCloseTo(4.25);
+    expect(seq.changes(0, Infinity)).toEqual([{ time: 4, pattern: null, fromBpm: 120, toBpm: 60 }]);
+  });
+
+  it('keeps the tempo of the count-in for the first bar', () => {
+    const seq = new Sequencer({ pattern: single, bpm: 100, startTime: 0, bars: 2, fromBar: 1, tempoShift: 20, clickGrid: 'quarter' });
+    seq.setTempoShift(0);
+    expect(seq.firstBarTime).toBe(2);
+    expect(seq.notesUntil(Infinity).map((n) => n.bpm)).toEqual([...Array(16).fill(120)]);
+  });
 });

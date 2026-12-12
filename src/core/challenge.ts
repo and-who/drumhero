@@ -57,7 +57,7 @@ export interface ChallengePass extends Level {
 
 export class Challenge {
   private readonly stages: readonly Pattern[];
-  private readonly startBpm: number;
+  private startBpm: number;
   private readonly settings: ChallengeSettings;
   private readonly bars: BarPlan[] = [];
   /** Accuracies of the bars played on the current level since it started (rests left out). */
@@ -81,6 +81,23 @@ export class Challenge {
     const b = Math.max(0, Math.floor(bar));
     while (this.bars.length <= b) this.bars.push(this.planNext(this.bars.length));
     return this.bars[b];
+  }
+
+  /**
+   * Manual tempo change: the current level (or the one already decided) `delta` BPM faster, from the
+   * first bar not planned yet (at the end of a pattern cycle). Returns the new tempo.
+   */
+  shiftTempo(delta: number): number {
+    const level = this.next ?? this.bars[this.bars.length - 1];
+    if (!level) {
+      this.startBpm = clampBpm(this.startBpm + delta);
+      return this.startBpm;
+    }
+    const bpm = clampBpm(level.bpm + delta);
+    this.next = { stage: level.stage, bpm, from: Math.max(this.next?.from ?? 0, this.bars.length) };
+    // The accuracy counts from the new tempo on.
+    this.window = [];
+    return bpm;
   }
 
   get plannedBars(): number {

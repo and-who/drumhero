@@ -12,6 +12,10 @@ import { minimapBarAt, startRenderer, type RenderState } from './renderer';
 import { GameSession } from './session';
 import { VolumeControls } from './VolumeControls';
 
+/** Tempo step of the arrow keys and buttons; with Shift. */
+const TEMPO_STEP = 1;
+const TEMPO_STEP_LARGE = 5;
+
 interface Props {
   config: RunConfig;
   pattern: Pattern;
@@ -82,8 +86,24 @@ export function GameView({ config, pattern, bars, challengeBests, settings, audi
       setError(`Could not start: ${String(err)}`);
     });
 
+    // Esc stops, Space pauses and continues, ↑/↓ change the tempo (Shift: larger steps).
+    // Keys played as hands are left to the keyboard input.
     const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === settings.keys.left || e.code === settings.keys.right) return;
       if (e.code === 'Escape') session.stop();
+      else if (e.code === 'Space') {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (session.isPaused()) session.resume();
+        else session.pause();
+      } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+        // A focused slider takes the arrows itself.
+        if (e.target instanceof HTMLInputElement) return;
+        e.preventDefault();
+        const step = e.shiftKey ? TEMPO_STEP_LARGE : TEMPO_STEP;
+        session.changeTempo(e.code === 'ArrowUp' ? step : -step);
+      }
     };
     window.addEventListener('keydown', onKey);
 
@@ -156,18 +176,29 @@ export function GameView({ config, pattern, bars, challengeBests, settings, audi
         </div>
       )}
       {!error && (
+        <div className="game-tempo" role="group" aria-label="Tempo">
+          <button title="Faster (↑, Shift+↑: +5)" onClick={transport(() => sessionRef.current?.changeTempo(TEMPO_STEP))}>
+            ▲
+          </button>
+          <button title="Slower (↓, Shift+↓: −5)" onClick={transport(() => sessionRef.current?.changeTempo(-TEMPO_STEP))}>
+            ▼
+          </button>
+        </div>
+      )}
+      {!error && (
         <div className="game-controls">
           <div className="game-transport" role="group" aria-label="Run">
             {/* Same as Esc: aborts a fixed run, stops and saves an endless or challenge run. */}
-            <button onClick={transport(() => sessionRef.current?.stop())}>← Back</button>
+            <button title="Esc" onClick={transport(() => sessionRef.current?.stop())}>← Back</button>
             {/* A challenge runs until stopped, so stopping is its main action instead of Pause. */}
             {config.mode === 'challenge' && (
-              <button className="primary" onClick={transport(() => sessionRef.current?.stop())}>
+              <button className="primary" title="Esc" onClick={transport(() => sessionRef.current?.stop())}>
                 ■ Stop challenge
               </button>
             )}
             <button
               className={config.mode === 'challenge' ? undefined : 'primary'}
+              title="Space"
               onClick={transport(() => (paused ? sessionRef.current?.resume() : sessionRef.current?.pause()))}
             >
               {paused ? '▶ Resume' : '❚❚ Pause'}
