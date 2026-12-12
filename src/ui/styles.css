@@ -1787,14 +1787,15 @@ input.bpm-input {
 
 /* Combo: the controls' borders pulse. No transition, or the pulse would lag behind the beat. */
 .game-transport button,
-.game-overlay .volume-controls {
+.game-controls .volume-controls {
   border-color: var(--combo-color);
   box-shadow: 0 0 calc(var(--combo-pulse) * 18px)
     color-mix(in srgb, var(--game-hit-line) calc(var(--combo-pulse) * 80%), transparent);
   transition: transform 0.1s;
 }
 
-.game-overlay .volume-controls {
+.game-controls .volume-controls {
+  align-self: flex-start;
   padding: 6px 10px;
   border: 1px solid var(--combo-color);
   border-radius: 10px;
@@ -1819,21 +1820,23 @@ input.bpm-input {
   pointer-events: none;
 }
 
-.game-transport {
+/* Top left, below the BPM: transport buttons, the volume sliders under them. */
+.game-controls {
   position: absolute;
   top: 108px;
   left: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.game-transport {
   display: flex;
   gap: 8px;
 }
 
 .game-transport button {
   min-width: 112px;
-}
-
-.game-overlay .volume-controls {
-  margin-bottom: 6px;
-  pointer-events: auto;
 }
 
 .debug {
@@ -2180,12 +2183,12 @@ input.bpm-input {
     padding: 12px 16px;
   }
 
-  /* In the game the sliders would cover the tempo display; the header has them before the run. */
-  .game-overlay .volume-controls {
+  /* In the game the sliders would cover the timeline; the header has them before the run. */
+  .game-controls .volume-controls {
     display: none;
   }
 
-  .game-transport {
+  .game-controls {
     left: 16px;
   }
 

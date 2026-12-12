@@ -70,7 +70,8 @@ const STROKE_MARK_SEC = 0.6;
 const MINIMAP_CURRENT_ROW = 1 / 3;
 const MINIMAP_MIN_WIDTH = 150;
 const MINIMAP_MAX_WIDTH = 460;
-const MINIMAP_TOP = 164;
+/** Below the transport buttons and the volume controls in the top left corner. */
+const MINIMAP_TOP = 236;
 /** Track height per hand: other bars, and the current bar (drawn enlarged). */
 const MINIMAP_TRACK_H = 10;
 const MINIMAP_CURRENT_TRACK_H = 26;
@@ -90,9 +91,17 @@ const ANNOUNCE_FADE_SEC = 0.4;
 
 /**
  * Right column, mirroring the minimap: the tempo panel on top, the combo meter below it. It stays
- * below the overlay in the top right corner (volume controls).
+ * below the overlay in the top right corner (hint and debug line).
  */
-const SIDE_TOP = 200;
+const SIDE_TOP = 96;
+/**
+ * Lanes in perspective: the inner edges run parallel along the center, the outer edges flare out
+ * toward the bottom, so the notes seem to come closer. Width at the hit line (max), the width at the
+ * top relative to it, and the gap between the lanes.
+ */
+const LANE_HIT_W = 200;
+const LANE_TOP_SCALE = 0.5;
+const LANE_GAP = 12;
 const SIDE_MARGIN = 28;
 const SIDE_GAP = 20;
 /** Height of the combo meter (label row and bar) and of its bar. */
@@ -116,6 +125,40 @@ interface Meters {
   seen: Set<number>;
   /** Latest judgement per lane and the frame time it appeared, for the feedback text. */
   feedback: Record<Hand, { judgement: Judgement; at: number } | null>;
+}
+
+/** Lane geometry at a height y (CSS px); see LANE_HIT_W. */
+interface Lanes {
+  /** Width at the hit line. */
+  hitW: number;
+  /** Width at height y. */
+  w(y: number): number;
+  /** Left edge of a lane at height y. */
+  x(hand: Hand, y: number): number;
+  /** Size at height y relative to the hit line, for notes and marks on the lanes. */
+  scale(y: number): number;
+}
+
+function laneGeometry(w: number, hitY: number): Lanes {
+  const hitW = Math.min(LANE_HIT_W, w / 5);
+  const topW = hitW * LANE_TOP_SCALE;
+  const width = (y: number) => topW + ((hitW - topW) * Math.max(0, y)) / hitY;
+  return {
+    hitW,
+    w: width,
+    x: (hand, y) => (hand === 'L' ? w / 2 - LANE_GAP / 2 - width(y) : w / 2 + LANE_GAP / 2),
+    scale: (y) => width(y) / hitW,
+  };
+}
+
+/** Traces a lane as a closed path from y0 to y1. */
+function lanePath(ctx: CanvasRenderingContext2D, lanes: Lanes, hand: Hand, y0: number, y1: number): void {
+  ctx.beginPath();
+  ctx.moveTo(lanes.x(hand, y0), y0);
+  ctx.lineTo(lanes.x(hand, y0) + lanes.w(y0), y0);
+  ctx.lineTo(lanes.x(hand, y1) + lanes.w(y1), y1);
+  ctx.lineTo(lanes.x(hand, y1), y1);
+  ctx.closePath();
 }
 
 export interface RendererOptions {
@@ -208,9 +251,13 @@ function render(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  const laneW = Math.min(180, w / 5);
-  const laneX: Record<Hand, number> = { L: w / 2 - laneW - 6, R: w / 2 + 6 };
-  const hitY = h - 110;
+  // The hit line sits on the center line of the timing meters, which take the room below it.
+  const meterHalfH = Math.min(METER_HALF_H, Math.max(60, (h - 260) / 2));
+  const hitY = h - meterHalfH - 40;
+  const lanes = laneGeometry(w, hitY);
+  // Outer edges of the lanes at the bottom, where they are widest.
+  const outerL = lanes.x('L', h);
+  const outerR = lanes.x('R', h) + lanes.w(h);
   const pxPerSec = (hitY - 20) / leadTimeSec;
   const yOf = (t: number) => hitY - (t - now) * pxPerSec;
   updateMeters(meters, f);
@@ -226,11 +273,12 @@ function render(
 
   // Lanes
   for (const hand of ['L', 'R'] as const) {
+    lanePath(ctx, lanes, hand, -1, h + 1);
     ctx.fillStyle = theme.lane;
-    ctx.fillRect(laneX[hand], 0, laneW, h);
+    ctx.fill();
     ctx.strokeStyle = theme.laneBorder;
     ctx.lineWidth = 1;
-    ctx.strokeRect(laneX[hand] + 0.5, -1, laneW - 1, h + 2);
+    ctx.stroke();
     if (pulse > 0) {
       ctx.save();
       ctx.globalAlpha = pulse;
@@ -238,19 +286,19 @@ function render(
       ctx.shadowColor = theme[hand];
       ctx.shadowBlur = 28 * pulse;
       ctx.lineWidth = 1 + 3 * pulse;
-      ctx.strokeRect(laneX[hand] + 0.5, -1, laneW - 1, h + 2);
+      ctx.stroke();
       ctx.restore();
     }
     ctx.fillStyle = theme[hand];
     ctx.font = `700 22px ${theme.fontDisplay}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(hand, laneX[hand] + laneW / 2, hitY + 50);
+    ctx.fillText(hand, lanes.x(hand, hitY + 50) + lanes.w(hitY + 50) / 2, hitY + 50);
   }
 
-  drawStrokeFlashes(ctx, f, laneX, laneW, hitY, theme);
-  drawPatternMarkers(ctx, f, laneX, laneW, hitY, yOf, theme);
-  drawTempoMarkers(ctx, f, laneX, laneW, hitY, yOf, theme);
+  drawStrokeFlashes(ctx, f, lanes, hitY, theme);
+  drawPatternMarkers(ctx, f, lanes, hitY, yOf, theme);
+  drawTempoMarkers(ctx, f, lanes, hitY, yOf, theme);
 
   // Hit line
   ctx.save();
@@ -259,26 +307,23 @@ function render(
   ctx.strokeStyle = theme.hitLine;
   ctx.lineWidth = 3 + 3 * pulse;
   ctx.beginPath();
-  ctx.moveTo(laneX.L - 14, hitY);
-  ctx.lineTo(laneX.R + laneW + 14, hitY);
+  ctx.moveTo(lanes.x('L', hitY) - 14, hitY);
+  ctx.lineTo(lanes.x('R', hitY) + lanes.w(hitY) + 14, hitY);
   ctx.stroke();
   ctx.restore();
 
   // Notes (draw later notes first so earlier ones end up on top)
   for (let i = f.visibleNotes.length - 1; i >= 0; i--) {
     const note = f.visibleNotes[i];
-    drawNote(ctx, note, f.judged.get(note.index), now, laneX, laneW, yOf, theme);
+    drawNote(ctx, note, f.judged.get(note.index), now, lanes, yOf, theme);
   }
 
-  drawStrokeMarks(ctx, f, laneX, laneW, yOf, theme);
+  drawStrokeMarks(ctx, f, lanes, yOf, theme);
 
   const windows = f.windows ?? DEFAULT_SETTINGS.windows;
-  // The scale sits on the hit line as long as it fits below it; larger scales move up to stay on screen.
-  const meterHalfH = Math.min(METER_HALF_H, Math.max(60, (h - 260) / 2));
-  const meterY = Math.min(hitY, h - meterHalfH - 40);
-  drawHandMeter(ctx, meters.hands.L, windows, now, laneX.L - METER_GAP - METER_W, meterY, meterHalfH, 'L', theme);
-  drawHandMeter(ctx, meters.hands.R, windows, now, laneX.R + laneW + METER_GAP, meterY, meterHalfH, 'R', theme);
-  const sideW = Math.min(MINIMAP_MAX_WIDTH, w - SIDE_MARGIN - (laneX.R + laneW) - METER_SPACE);
+  drawHandMeter(ctx, meters.hands.L, windows, now, outerL - METER_GAP - METER_W, hitY, meterHalfH, 'L', theme);
+  drawHandMeter(ctx, meters.hands.R, windows, now, outerR + METER_GAP, hitY, meterHalfH, 'R', theme);
+  const sideW = Math.min(MINIMAP_MAX_WIDTH, w - SIDE_MARGIN - outerR - METER_SPACE);
   if (sideW >= MINIMAP_MIN_WIDTH) {
     const sideX = w - SIDE_MARGIN - sideW;
     const bottom = h - 24;
@@ -299,7 +344,8 @@ function render(
     ctx.font = `700 24px ${theme.fontUi}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(feedbackText(fb.judgement), laneX[hand] + laneW / 2, hitY - 34 - age * 30);
+    const y = hitY - 34 - age * 30;
+    ctx.fillText(feedbackText(fb.judgement), lanes.x(hand, y) + lanes.w(y) / 2, y);
     ctx.globalAlpha = 1;
   }
 
@@ -334,7 +380,7 @@ function render(
   const total = f.timeline?.totalBars;
   ctx.fillText(f.paused ? 'Paused' : intro ? 'Intro' : f.countIn ? 'Count-in' : `Bar ${f.bar + 1}${total ? ` / ${total}` : ''}`, 28, 68);
 
-  const minimapW = Math.min(MINIMAP_MAX_WIDTH, laneX.L - 28 - METER_SPACE);
+  const minimapW = Math.min(MINIMAP_MAX_WIDTH, outerL - 28 - METER_SPACE);
   state.minimap =
     f.timeline && minimapW >= MINIMAP_MIN_WIDTH
       ? drawMinimap(ctx, f, f.timeline, { x: 28, y: MINIMAP_TOP, w: minimapW, h: h - MINIMAP_TOP - 24 }, state.hoverBar, theme)
@@ -347,7 +393,7 @@ function render(
     ctx.save();
     ctx.globalAlpha = 0.55;
     ctx.fillStyle = theme.bgBottom;
-    ctx.fillRect(laneX.L - 16, 0, laneX.R + laneW - laneX.L + 32, h);
+    ctx.fillRect(outerL - 16, 0, outerR - outerL + 32, h);
     ctx.globalAlpha = 1;
     ctx.fillStyle = theme.text;
     ctx.textAlign = 'center';
@@ -568,8 +614,7 @@ function drawTempoPanel(
 function drawPatternMarkers(
   ctx: CanvasRenderingContext2D,
   f: RenderFrame,
-  laneX: Record<Hand, number>,
-  laneW: number,
+  lanes: Lanes,
   hitY: number,
   yOf: (t: number) => number,
   theme: GameTheme,
@@ -583,15 +628,15 @@ function drawPatternMarkers(
     ctx.strokeStyle = m.partStart ? theme.text : theme.muted;
     ctx.lineWidth = m.partStart ? 3 : 1.5;
     ctx.beginPath();
-    ctx.moveTo(laneX.L, y);
-    ctx.lineTo(laneX.R + laneW, y);
+    ctx.moveTo(lanes.x('L', y), y);
+    ctx.lineTo(lanes.x('R', y) + lanes.w(y), y);
     ctx.stroke();
     if (m.label) {
       ctx.fillStyle = m.partStart ? theme.text : theme.muted;
       ctx.font = `${m.partStart ? 700 : 600} ${m.partStart ? 15 : 12}px ${theme.fontUi}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(m.partStart ? `▶ ${m.label}` : m.label, laneX.L + 8, y - 5);
+      ctx.fillText(m.partStart ? `▶ ${m.label}` : m.label, lanes.x('L', y) + 8, y - 5);
     }
     ctx.restore();
   }
@@ -601,8 +646,7 @@ function drawPatternMarkers(
 function drawTempoMarkers(
   ctx: CanvasRenderingContext2D,
   f: RenderFrame,
-  laneX: Record<Hand, number>,
-  laneW: number,
+  lanes: Lanes,
   hitY: number,
   yOf: (t: number) => number,
   theme: GameTheme,
@@ -621,8 +665,9 @@ function drawTempoMarkers(
     ctx.lineWidth = 2;
     ctx.setLineDash([10, 8]);
     ctx.beginPath();
-    ctx.moveTo(laneX.L - 14, y);
-    ctx.lineTo(laneX.R + laneW + 14, y);
+    const right = lanes.x('R', y) + lanes.w(y);
+    ctx.moveTo(lanes.x('L', y) - 14, y);
+    ctx.lineTo(right + 14, y);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.shadowBlur = 0;
@@ -630,7 +675,7 @@ function drawTempoMarkers(
     ctx.font = `700 16px ${theme.fontUi}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${n.bpm > notes[i - 1].bpm ? '▲' : '▼'} ${Math.round(n.bpm)} BPM`, laneX.R + laneW + METER_GAP + METER_W + 30, y);
+    ctx.fillText(`${n.bpm > notes[i - 1].bpm ? '▲' : '▼'} ${Math.round(n.bpm)} BPM`, right + METER_GAP + METER_W + 30, y);
     ctx.restore();
   }
 }
@@ -720,8 +765,7 @@ function drawAnnouncement(ctx: CanvasRenderingContext2D, w: number, h: number, f
 function drawStrokeFlashes(
   ctx: CanvasRenderingContext2D,
   f: RenderFrame,
-  laneX: Record<Hand, number>,
-  laneW: number,
+  lanes: Lanes,
   hitY: number,
   theme: GameTheme,
 ): void {
@@ -731,21 +775,22 @@ function drawStrokeFlashes(
     const k = 1 - age / STROKE_FLASH_SEC;
     // A stroke without a hand (MIDI pads not assigned) lights both lanes.
     for (const hand of st.hand ? [st.hand] : (['L', 'R'] as const)) {
-      const x = laneX[hand];
+      const x = lanes.x(hand, hitY);
       const flash = ctx.createLinearGradient(0, hitY - 240, 0, hitY);
       flash.addColorStop(0, 'transparent');
       flash.addColorStop(1, theme[hand]);
       ctx.globalAlpha = 0.55 * k;
       ctx.fillStyle = flash;
-      ctx.fillRect(x, hitY - 240, laneW, 240);
+      lanePath(ctx, lanes, hand, hitY - 240, hitY);
+      ctx.fill();
 
-      const padW = laneW - 8 + 14 * (1 - k);
+      const padW = lanes.hitW - 8 + 14 * (1 - k);
       const padH = 8 + 14 * k;
       ctx.globalAlpha = k;
       ctx.fillStyle = theme[hand];
       ctx.shadowColor = theme[hand];
       ctx.shadowBlur = theme.glow * 1.5;
-      roundRect(ctx, x + (laneW - padW) / 2, hitY - padH / 2, padW, padH, padH / 2);
+      roundRect(ctx, x + (lanes.hitW - padW) / 2, hitY - padH / 2, padW, padH, padH / 2);
       ctx.fill();
       ctx.shadowBlur = 0;
     }
@@ -872,8 +917,7 @@ function drawHandMeter(
 function drawStrokeMarks(
   ctx: CanvasRenderingContext2D,
   f: RenderFrame,
-  laneX: Record<Hand, number>,
-  laneW: number,
+  lanes: Lanes,
   yOf: (t: number) => number,
   theme: GameTheme,
 ): void {
@@ -887,8 +931,8 @@ function drawStrokeMarks(
     ctx.lineWidth = 3;
     ctx.beginPath();
     for (const hand of st.hand ? [st.hand] : (['L', 'R'] as const)) {
-      ctx.moveTo(laneX[hand] + 4, y);
-      ctx.lineTo(laneX[hand] + laneW - 4, y);
+      ctx.moveTo(lanes.x(hand, y) + 4, y);
+      ctx.lineTo(lanes.x(hand, y) + lanes.w(y) - 4, y);
     }
     ctx.stroke();
   }
@@ -1071,8 +1115,7 @@ function drawNote(
   note: ScheduledNote,
   judgement: Judgement | undefined,
   now: number,
-  laneX: Record<Hand, number>,
-  laneW: number,
+  lanes: Lanes,
   yOf: (t: number) => number,
   theme: GameTheme,
 ): void {
@@ -1092,19 +1135,23 @@ function drawNote(
     const count = note.grace.type === 'drag' ? 2 : 1;
     for (let k = 0; k < count; k++) {
       const t = note.time - GRACE_OFFSET_SEC * (count - k);
-      const gx = laneX[note.grace.hand] + laneW * 0.3;
       const gy = yOf(t);
+      const gw = lanes.w(gy);
+      const gh = 10 * lanes.scale(gy);
       ctx.fillStyle = theme[note.grace.hand];
       ctx.shadowColor = theme[note.grace.hand];
-      roundRect(ctx, gx, gy - 5, laneW * 0.4, 10, 4);
+      roundRect(ctx, lanes.x(note.grace.hand, gy) + gw * 0.3, gy - gh / 2, gw * 0.4, gh, 4);
       ctx.fill();
     }
   }
 
-  const noteH = note.accent ? 28 : 20;
-  const noteW = note.accent ? laneW - 12 : laneW - 28;
-  const x = laneX[note.hand] + (laneW - noteW) / 2;
+  // Notes grow with the lane as they come closer.
   const y = yOf(note.time);
+  const s = lanes.scale(y);
+  const laneW = lanes.w(y);
+  const noteH = (note.accent ? 28 : 20) * s;
+  const noteW = laneW - (note.accent ? 12 : 28) * s;
+  const x = lanes.x(note.hand, y) + (laneW - noteW) / 2;
   ctx.fillStyle = fill;
   ctx.shadowColor = fill;
   roundRect(ctx, x, y - noteH / 2, noteW, noteH, 6);
@@ -1116,7 +1163,7 @@ function drawNote(
     ctx.stroke();
   }
   ctx.fillStyle = theme.noteText;
-  ctx.font = `700 ${note.accent ? 18 : 14}px ${theme.fontUi}`;
+  ctx.font = `700 ${Math.round((note.accent ? 18 : 14) * s)}px ${theme.fontUi}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(note.accent ? note.hand + '>' : note.hand, x + noteW / 2, y + 1);

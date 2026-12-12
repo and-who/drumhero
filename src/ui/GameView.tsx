@@ -153,26 +153,28 @@ export function GameView({ config, pattern, bars, settings, audio, onVolumesChan
         </div>
       )}
       {!error && (
-        <div className="game-transport" role="group" aria-label="Run">
-          {/* Same as Esc: aborts a fixed run, stops and saves an endless or challenge run. */}
-          <button onClick={transport(() => sessionRef.current?.stop())}>← Back</button>
-          {/* A challenge runs until stopped, so stopping is its main action instead of Pause. */}
-          {config.mode === 'challenge' && (
-            <button className="primary" onClick={transport(() => sessionRef.current?.stop())}>
-              ■ Stop challenge
+        <div className="game-controls">
+          <div className="game-transport" role="group" aria-label="Run">
+            {/* Same as Esc: aborts a fixed run, stops and saves an endless or challenge run. */}
+            <button onClick={transport(() => sessionRef.current?.stop())}>← Back</button>
+            {/* A challenge runs until stopped, so stopping is its main action instead of Pause. */}
+            {config.mode === 'challenge' && (
+              <button className="primary" onClick={transport(() => sessionRef.current?.stop())}>
+                ■ Stop challenge
+              </button>
+            )}
+            <button
+              className={config.mode === 'challenge' ? undefined : 'primary'}
+              onClick={transport(() => (paused ? sessionRef.current?.resume() : sessionRef.current?.pause()))}
+            >
+              {paused ? '▶ Resume' : '❚❚ Pause'}
             </button>
-          )}
-          <button
-            className={config.mode === 'challenge' ? undefined : 'primary'}
-            onClick={transport(() => (paused ? sessionRef.current?.resume() : sessionRef.current?.pause()))}
-          >
-            {paused ? '▶ Resume' : '❚❚ Pause'}
-          </button>
-          <button onClick={transport(onRestart)}>↺ Restart</button>
+            <button onClick={transport(onRestart)}>↺ Restart</button>
+          </div>
+          <VolumeControls volumes={settings.volumes} onChange={onVolumesChange} />
         </div>
       )}
       <div className="game-overlay">
-        <VolumeControls volumes={settings.volumes} onChange={onVolumesChange} />
         <span className="game-hint">
           {MODE_LABEL[config.mode]} · Esc{backPads.length > 0 ? ' or back pad' : ''} to{' '}
           {config.mode === 'fixed' ? 'abort' : 'stop & save'}
