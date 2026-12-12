@@ -413,7 +413,12 @@ export function StartView(props: Props) {
           </button>
         </div>
 
-        {title && <ScoreHistory entries={scores.get(config.patternId) ?? []} />}
+        {title && (
+          <ScoreHistory
+            entries={scores.get(config.patternId) ?? []}
+            songName={(id) => composedSongs.find((s) => s.id === id)?.name}
+          />
+        )}
       </section>
     </div>
   );

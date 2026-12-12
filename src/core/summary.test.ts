@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barStats, suggestBpm, summarize } from './summary';
+import { barStats, betterTier, suggestBpm, summarize } from './summary';
 import { DEFAULT_SETTINGS, type Grade, type Judgement, type ScheduledNote } from './model';
 
 const notes: ScheduledNote[] = Array.from({ length: 10 }, (_, index) => ({
@@ -61,5 +61,14 @@ describe('barStats', () => {
     const stats = barStats([j(0, 'perfect', 0), j(4, 'perfect', 0)], barNotes, 2);
     expect(stats.map((s) => s.accuracy)).toEqual([50, 0]);
     expect(stats.map((s) => s.totalNotes)).toEqual([2, 2]);
+  });
+});
+
+describe('betterTier', () => {
+  it('ranks S over A over B over C', () => {
+    expect(betterTier('S', 'A')).toBe(true);
+    expect(betterTier('B', 'C')).toBe(true);
+    expect(betterTier('A', 'A')).toBe(false);
+    expect(betterTier('C', 'S')).toBe(false);
   });
 });

@@ -11,6 +11,7 @@
 import { useEffect, useRef } from 'react';
 import type { Settings } from '../core/model';
 import { isPadNavConfigured, navAction, pickNeighbor, type NavAction, type PadNavConfig } from '../core/padNav';
+import { hitGain } from '../core/hitGain';
 import type { AudioEngine } from '../platform/audio';
 import { isMidiSupported, monitorPads } from '../platform/midi';
 
@@ -86,7 +87,7 @@ export function usePadNavigation(settings: Settings | null, audio: AudioEngine):
   usePadActions(settings?.padNav ?? null, settings?.midi.inputId ?? null, (action, _note, velocity) => {
     if (suspendCount !== 0 || !settings) return;
     // Silent until the audio context runs (it needs a click or key press on the page once).
-    audio.playHit(velocity >= 0.8 * 127);
+    audio.playHit(hitGain(velocity / 127));
     performNavAction(action);
   });
   // Mouse use hides the pad focus ring again.

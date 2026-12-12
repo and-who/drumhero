@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import type { RunRecord } from './model';
-import { addToScoreBook, buildScoreBook, challengeHighscore, challengeLevelText, highscore, recentScores } from './scores';
+import type { Pattern, RunRecord } from './model';
+import {
+  addToScoreBook,
+  buildScoreBook,
+  challengeBests,
+  challengeHighscore,
+  challengeLevelText,
+  highscore,
+  migrateRun,
+  passHighscores,
+  recentScores,
+} from './scores';
 import { summarize } from './summary';
 
 const run = (id: string, patternId: string, startedAt: string, accuracy: number): RunRecord => ({
-  formatVersion: 1,
+  formatVersion: 2,
   id,
   patternId,
   mode: 'fixed',
@@ -85,5 +95,85 @@ describe('recentScores', () => {
     expect(recent[0].runId).toBe('r5');
     expect(recent.at(-1)?.runId).toBe('r24');
     expect(recentScores(entries.slice(0, 3))).toHaveLength(3);
+  });
+});
+
+describe('song challenges', () => {
+  const songRun = (id: string, startedAt: string): RunRecord => ({
+    ...run(id, 'composed-s', startedAt, 70),
+    mode: 'challenge',
+    challenge: {
+      stages: 2,
+      maxStage: 1,
+      maxBpm: 110,
+      patterns: [
+        { patternId: 'p1', maxBpm: 115 },
+        { patternId: 'p2', maxBpm: 110 },
+      ],
+    },
+  });
+
+  it('add an entry to each pattern passed, which counts for its challenge highscore only', () => {
+    const book = buildScoreBook([run('a', 'p1', '2026-01-01T00:00:00Z', 90), songRun('s', '2026-01-02T00:00:00Z')]);
+    const p1 = book.get('p1')!;
+    expect(p1.map((e) => [e.runId, e.song])).toEqual([['a', undefined], ['s', 'composed-s']]);
+    expect(challengeHighscore(p1)?.challenge).toEqual({ stages: 1, maxStage: 0, maxBpm: 115 });
+    expect(highscore(p1)?.runId).toBe('a');
+    expect(recentScores(p1).map((e) => e.runId)).toEqual(['a']);
+    expect(highscore(book.get('p2')!)).toBeNull();
+    expect(book.get('composed-s')).toHaveLength(1);
+    expect(addToScoreBook(new Map(), songRun('t', '2026-01-03T00:00:00Z')).get('p2')?.[0].song).toBe('composed-s');
+  });
+
+  it('a pattern challenge adds no extra entry', () => {
+    const r: RunRecord = { ...run('a', 'p1', '2026-01-01T00:00:00Z', 90), challenge: { stages: 1, maxStage: 0, maxBpm: 90, patterns: [{ patternId: 'p1', maxBpm: 90 }] } };
+    expect(buildScoreBook([r]).get('p1')).toHaveLength(1);
+  });
+});
+
+describe('migrateRun', () => {
+  it('drops the challenge results of v1 runs (levels played, not passed)', () => {
+    const { formatVersion: _v, ...v2 } = { ...run('a', 'p', '2026-01-01T00:00:00Z', 50), challenge: { stages: 1, maxStage: 0, maxBpm: 110 } };
+    const migrated = migrateRun({ ...v2, formatVersion: 1 });
+    expect(migrated.formatVersion).toBe(2);
+    expect(migrated.challenge).toBeUndefined();
+    expect(migrated.summary.accuracy).toBe(50);
+    const current = { ...v2, formatVersion: 2 as const };
+    expect(migrateRun(current)).toBe(current);
+  });
+});
+
+describe('new challenge highscores while playing', () => {
+  const pattern = (id: string, name: string) => ({ id, name }) as Pattern;
+  const p1 = pattern('p1', 'Single Stroke Roll');
+  const p2 = pattern('p2', 'Paradiddle');
+
+  it('collects the highscores of the song and of its stage patterns', () => {
+    const challenge = (id: string, patternId: string, maxBpm: number): RunRecord => ({
+      ...run(id, patternId, '2026-01-01T00:00:00Z', 50),
+      mode: 'challenge',
+      challenge: { stages: 1, maxStage: 0, maxBpm },
+    });
+    const book = buildScoreBook([challenge('a', 'composed-s', 100), challenge('b', 'p1', 120)]);
+    const bests = challengeBests(book, 'composed-s', ['p1', 'p2', 'p1']);
+    expect(bests.run?.maxBpm).toBe(100);
+    expect([...bests.patterns]).toEqual([['p1', 120]]);
+  });
+
+  it('reports what a passed level beats and updates the highscores', () => {
+    const bests = { run: { stages: 2, maxStage: 1, maxBpm: 100 }, patterns: new Map([['p1', 120]]) };
+    let r = passHighscores({ stage: 0, bpm: 100, pattern: p1 }, 2, 'composed-s', bests);
+    expect(r.lines).toEqual([]);
+    r = passHighscores({ stage: 0, bpm: 125, pattern: p1 }, 2, 'composed-s', r.bests);
+    expect(r.lines).toEqual(['125 BPM · stage 1/2', 'Single Stroke Roll · 125 BPM']);
+    r = passHighscores({ stage: 1, bpm: 125, pattern: p2 }, 2, 'composed-s', r.bests);
+    expect(r.lines).toEqual(['125 BPM · stage 2/2']); // p2 has no challenge highscore yet
+    expect(passHighscores({ stage: 1, bpm: 125, pattern: p2 }, 2, 'composed-s', r.bests).lines).toEqual([]);
+  });
+
+  it('reports nothing without a highscore before the run', () => {
+    const r = passHighscores({ stage: 0, bpm: 125, pattern: p1 }, 1, 'p1', { run: null, patterns: new Map() });
+    expect(r.lines).toEqual([]);
+    expect(r.bests.run).toBeNull();
   });
 });

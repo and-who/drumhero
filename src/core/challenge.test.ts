@@ -109,13 +109,54 @@ describe('Challenge', () => {
     expect(new Challenge([single], 5, settings).plan(0).bpm).toBe(20);
   });
 
-  it('reports the highest level played, by tempo then stage', () => {
+  it('reports the highest level passed, by tempo then stage, and the tempo per stage pattern', () => {
     const c = new Challenge([single, paradiddle], 80, settings);
-    expect(c.result()).toBeNull();
-    let bar = play(c, 0, [95, 95, null, null]);
-    bar = play(c, bar, [95, 95]); // stage 1
-    expect(c.result()).toEqual({ stages: 2, maxStage: 1, maxBpm: 80 });
-    play(c, bar, [null, null, 100]); // stage 0, faster
-    expect(c.result()).toEqual({ stages: 2, maxStage: 0, maxBpm: 85 });
+    play(c, 0, [60]);
+    expect(c.result()).toBeNull(); // played, not passed
+    let bar = play(c, 1, [95, 95, null, null]); // stage 0 passed with bars 1-2
+    expect(c.result()).toMatchObject({ stages: 2, maxStage: 0, maxBpm: 80 });
+    bar = play(c, bar, [95, 95, null, null]); // stage 1 passed
+    bar = play(c, bar, [100]); // stage 0 at 85 BPM, played only
+    expect(c.result()).toEqual({
+      stages: 2,
+      maxStage: 1,
+      maxBpm: 80,
+      patterns: [
+        { patternId: single.id, maxBpm: 80 },
+        { patternId: paradiddle.id, maxBpm: 80 },
+      ],
+    });
+    play(c, bar, [100]);
+    expect(c.result()).toMatchObject({ maxStage: 0, maxBpm: 85, patterns: [{ maxBpm: 85 }, { maxBpm: 80 }] });
+  });
+
+  it('returns the level a bar passed', () => {
+    const c = new Challenge([single, paradiddle], 80, settings);
+    c.plan(1);
+    expect(c.barPlayed(0, 95)).toBeNull();
+    c.plan(2);
+    expect(c.barPlayed(1, 95)).toEqual({ stage: 0, bpm: 80, pattern: single });
+    c.plan(3);
+    expect(c.barPlayed(2, 100)).toBeNull(); // the change is pending
+  });
+
+  it('passes the top level without moving up', () => {
+    const top = new Challenge([single], CHALLENGE_MAX_BPM, settings);
+    let bar = play(top, 0, [60, 60]);
+    expect(top.result()).toBeNull();
+    bar = play(top, bar, [100, 100]);
+    expect(top.result()).toMatchObject({ maxBpm: CHALLENGE_MAX_BPM });
+    top.plan(bar + 1);
+    expect(top.barPlayed(bar, 100)).toBeNull(); // counting starts over
+    expect(top.barPlayed(bar + 1, 100)).toMatchObject({ bpm: CHALLENGE_MAX_BPM });
+  });
+
+  it('gives the stages of a song the ids of their patterns', () => {
+    const built = buildSongPattern(
+      { id: 'composed-s', name: 'S', parts: [{ patternId: single.id, repeats: 2 }, { patternId: paradiddle.id, repeats: 1 }, { patternId: single.id, repeats: 1 }] },
+      (id) => RUDIMENTS.find((p) => p.id === id),
+    );
+    if (!built.ok) throw new Error('song');
+    expect(challengeStages(built.pattern).map((s) => s.id)).toEqual([single.id, paradiddle.id, single.id]);
   });
 });

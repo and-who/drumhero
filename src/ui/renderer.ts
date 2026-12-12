@@ -14,7 +14,7 @@ import {
   type ScheduledNote,
   type TimingWindows,
 } from '../core/model';
-import { firstNoteOfBar, type Announcement, type Stroke, type Timeline } from './session';
+import { firstNoteOfBar, type Announcement, type HighscoreFlash, type Stroke, type Timeline } from './session';
 import { readGameTheme, type GameTheme } from './theme';
 
 type RenderFrame = GameFrame & {
@@ -28,6 +28,7 @@ type RenderFrame = GameFrame & {
   paused?: boolean;
   announcement?: Announcement | null;
   challenge?: boolean;
+  highscore?: HighscoreFlash | null;
 };
 
 /** Where the minimap rows were drawn in the last frame (CSS px), for clicks; written by the renderer. */
@@ -92,6 +93,8 @@ const TEMPO_FLASH_SEC = 2.2;
 const ANNOUNCE_MIN_PX = 16;
 const ANNOUNCE_MAX_PX = 56;
 const ANNOUNCE_FADE_SEC = 0.4;
+/** Seconds the new-highscore flash stays visible. */
+const HIGHSCORE_FLASH_SEC = 2.8;
 
 /** Right column, mirroring the minimap: the tempo panel on top, the combo meter below it. */
 const SIDE_TOP = 24;
@@ -413,6 +416,7 @@ function render(
 
   if (!f.paused && !f.countIn) drawAnnouncement(ctx, w, h, f, theme);
   if (tempoFlash > 0) drawTempoBanner(ctx, w, h, bpm, tempo.delta, tempoAge, theme);
+  if (f.highscore) drawHighscoreFlash(ctx, w, h, f.highscore, now, theme);
 
   if (f.paused) {
     ctx.save();
@@ -730,6 +734,41 @@ function drawTempoBanner(
   ctx.fillText(`${delta > 0 ? 'TEMPO UP' : 'TEMPO DOWN'}  ${deltaText(delta).slice(2)}`, 0, -40);
   ctx.font = `700 72px ${theme.fontDisplay}`;
   ctx.fillText(`${bpm} BPM`, 0, 20);
+  ctx.restore();
+}
+
+/** "NEW HIGHSCORE" above the lanes (above the announcements): it pops in, glows and fades out. */
+function drawHighscoreFlash(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  flash: HighscoreFlash,
+  now: number,
+  theme: GameTheme,
+): void {
+  const age = now - flash.at;
+  if (age < 0 || age >= HIGHSCORE_FLASH_SEC) return;
+  const fade = Math.min(1, (HIGHSCORE_FLASH_SEC - age) / 0.8);
+  const pop = 1 + 0.35 * Math.max(0, 1 - age / 0.3);
+  // Glow pulses a few times, then settles.
+  const glow = 0.6 + 0.4 * Math.cos(age * Math.PI * 4) * Math.max(0, 1 - age / 1.5);
+  const lineH = 40;
+  ctx.save();
+  ctx.font = `700 34px ${theme.fontDisplay}`;
+  const widest = Math.max(1, ...flash.lines.map((l) => ctx.measureText(l).width));
+  ctx.globalAlpha = Math.max(0, fade);
+  ctx.translate(w / 2, h * 0.14);
+  const scale = pop * Math.min(1, (w - 48) / widest);
+  ctx.scale(scale, scale);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = theme.perfect;
+  ctx.shadowColor = theme.perfect;
+  ctx.shadowBlur = Math.max(theme.glow, 18) * glow;
+  ctx.font = `800 24px ${theme.fontUi}`;
+  ctx.fillText('★ NEW HIGHSCORE ★', 0, -lineH * 0.9);
+  ctx.font = `700 34px ${theme.fontDisplay}`;
+  flash.lines.forEach((line, i) => ctx.fillText(line, 0, i * lineH));
   ctx.restore();
 }
 

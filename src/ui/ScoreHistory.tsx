@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { RunMode } from '../core/model';
-import { HISTORY_LENGTH, challengeHighscore, challengeLevelText, highscore, recentScores, type ScoreEntry } from '../core/scores';
+import { HISTORY_LENGTH, attempts, challengeHighscore, challengeLevelText, highscore, recentScores, type ScoreEntry } from '../core/scores';
 import { TIER_MIN } from '../core/summary';
 
 // SVG coordinates; the chart scales with its container.
@@ -25,15 +25,38 @@ function dateText(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-/** Highscore and a line chart of the accuracy of the last HISTORY_LENGTH attempts. */
-export function ScoreHistory({ entries }: { entries: readonly ScoreEntry[] }) {
+/**
+ * Highscore and a line chart of the accuracy of the last HISTORY_LENGTH attempts. The challenge
+ * highscore may come from a song challenge the pattern was passed in (`songName` names the song).
+ */
+export function ScoreHistory({ entries, songName }: { entries: readonly ScoreEntry[]; songName: (id: string) => string | undefined }) {
   const [hover, setHover] = useState<number | null>(null);
   const best = highscore(entries);
   const challengeBest = challengeHighscore(entries);
-  if (!best) return <p className="muted small score-history-empty">No attempts yet. Play a run to set a highscore.</p>;
+  const challengeBox = challengeBest && (
+    <div className="highscore">
+      <span className="control-label">Challenge highscore</span>
+      <span className="highscore-value">▲ {challengeLevelText(challengeBest.challenge)}</span>
+      <span className="muted small">
+        {challengeBest.song !== undefined
+          ? `in ${songName(challengeBest.song) ?? 'a song'}`
+          : `from ${Math.round(challengeBest.startBpm)} BPM`}{' '}
+        · {dateText(challengeBest.startedAt)}
+      </span>
+    </div>
+  );
+  if (!best) {
+    return (
+      <>
+        {challengeBox && <div className="score-history-head">{challengeBox}</div>}
+        <p className="muted small score-history-empty">No attempts yet. Play a run to set a highscore.</p>
+      </>
+    );
+  }
 
+  const count = attempts(entries).length;
   const recent = recentScores(entries);
-  const firstAttempt = entries.length - recent.length + 1;
+  const firstAttempt = count - recent.length + 1;
   // Points are spread over the full width once there are HISTORY_LENGTH attempts; fewer stay left-aligned.
   const step = PLOT_W / (HISTORY_LENGTH - 1);
   const x = (i: number) => PAD.left + i * step;
@@ -55,18 +78,10 @@ export function ScoreHistory({ entries }: { entries: readonly ScoreEntry[] }) {
             {bpmText(best)} · {dateText(best.startedAt)}
           </span>
         </div>
-        {challengeBest && (
-          <div className="highscore">
-            <span className="control-label">Challenge highscore</span>
-            <span className="highscore-value">▲ {challengeLevelText(challengeBest.challenge)}</span>
-            <span className="muted small">
-              from {Math.round(challengeBest.startBpm)} BPM · {dateText(challengeBest.startedAt)}
-            </span>
-          </div>
-        )}
+        {challengeBox}
         <span className="muted small">
-          {entries.length} {entries.length === 1 ? 'attempt' : 'attempts'}
-          {entries.length > recent.length ? ` · chart shows the last ${recent.length}` : ''}
+          {count} {count === 1 ? 'attempt' : 'attempts'}
+          {count > recent.length ? ` · chart shows the last ${recent.length}` : ''}
         </span>
       </div>
 

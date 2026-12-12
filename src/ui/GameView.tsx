@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { padHand } from '../core/midiPads';
 import type { Pattern, RunRecord, RunTimeline, Settings } from '../core/model';
 import { emptyPadNav } from '../core/padNav';
+import type { ChallengeBests } from '../core/scores';
 import type { AudioEngine } from '../platform/audio';
 import { TOUCH_HAND_ATTR } from '../platform/touch';
 import { createInputs, type RunConfig } from './App';
@@ -16,6 +17,8 @@ interface Props {
   pattern: Pattern;
   /** Bars of a fixed run (songs are played once from start to end); default 8. */
   bars?: number;
+  /** Challenge runs: the highscores before this run, for the new-highscore flash. */
+  challengeBests?: ChallengeBests;
   settings: Settings;
   audio: AudioEngine;
   /** Volume changes during the run apply immediately. */
@@ -26,7 +29,7 @@ interface Props {
   onRestart: () => void;
 }
 
-export function GameView({ config, pattern, bars, settings, audio, onVolumesChange, onFinish, onAbort, onRestart }: Props) {
+export function GameView({ config, pattern, bars, challengeBests, settings, audio, onVolumesChange, onFinish, onAbort, onRestart }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<GameSession | null>(null);
   const renderState = useRef<RenderState>({ minimap: null, hoverBar: null });
@@ -60,6 +63,7 @@ export function GameView({ config, pattern, bars, settings, audio, onVolumesChan
         bpm: config.bpm,
         mode: config.mode,
         ...(bars !== undefined ? { bars } : {}),
+        ...(challengeBests ? { challengeBests } : {}),
         settings,
         audio,
         inputs: createInputs(settings),

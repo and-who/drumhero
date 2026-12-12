@@ -56,6 +56,8 @@ const DRONE_REVERB_SECONDS = 6;
 const DRONE_SWELL_SEC = 2;
 const DRONE_FALL_SEC = 0.8;
 const DRONE_RELEASE_SEC = 1.2;
+/** Time constant in s of the click and preview fade with the combo (challenge runs). */
+const GUIDE_FADE_SEC = 0.3;
 /** Dry share of the drone; it goes fully into the hall on top. */
 const DRONE_DRY = 0.35;
 
@@ -105,6 +107,8 @@ export class AudioEngine implements IAudioEngine {
   private previewBuffer: AudioBuffer | null = null;
   private scheduled = new Set<AudioBufferSourceNode>();
   private volumes: Settings['volumes'] = { master: 1, click: 0.7, hit: 0.6, preview: 0 };
+  /** Factor on click and preview volume (see setGuideLevel). */
+  private guideLevel = 1;
 
   async resume(): Promise<void> {
     const ctx = this.ensureContext();
@@ -218,13 +222,13 @@ export class AudioEngine implements IAudioEngine {
     return bufs;
   }
 
-  playHit(accent: boolean, reverb = 0): void {
+  playHit(gain: number, reverb = 0): void {
     const ctx = this.ctx;
     if (!ctx || !this.hitGain) return;
     const bufs = this.buffersOf(ctx, this.theme);
     const spec = THEME_SOUNDS[this.theme].drum;
     const g = ctx.createGain();
-    g.gain.value = accent ? 1 : 0.45;
+    g.gain.value = gain;
     g.connect(this.hitGain);
     const nodes: AudioNode[] = [g];
     const send = Math.max(reverb, spec.reverb ?? 0);
@@ -416,12 +420,34 @@ export class AudioEngine implements IAudioEngine {
     src.start(Math.max(note.time, ctx.currentTime));
   }
 
+  setGuideLevel(level: number): void {
+    if (level === this.guideLevel) return;
+    this.guideLevel = level;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    for (const [node, volume] of [
+      [this.clickGain, this.volumes.click],
+      [this.previewGain, this.volumes.preview],
+    ] as const) {
+      if (!node) continue;
+      node.gain.cancelScheduledValues(t);
+      node.gain.setTargetAtTime(volume * level, t, GUIDE_FADE_SEC);
+    }
+  }
+
   setVolumes(v: Settings['volumes']): void {
     this.volumes = { ...v };
     if (this.masterGain) this.masterGain.gain.value = v.master;
-    if (this.clickGain) this.clickGain.gain.value = v.click;
+    if (this.clickGain) {
+      this.clickGain.gain.cancelScheduledValues(0);
+      this.clickGain.gain.value = v.click * this.guideLevel;
+    }
     if (this.hitGain) this.hitGain.gain.value = v.hit;
-    if (this.previewGain) this.previewGain.gain.value = v.preview;
+    if (this.previewGain) {
+      this.previewGain.gain.cancelScheduledValues(0);
+      this.previewGain.gain.value = v.preview * this.guideLevel;
+    }
   }
 
   cancelScheduled(): void {

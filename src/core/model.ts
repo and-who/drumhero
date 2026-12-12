@@ -38,6 +38,8 @@ export interface Pattern {
 export interface PatternSection {
   at: number;
   name: string;
+  /** Id of the part's pattern (absent for the single section of a plain pattern). */
+  patternId?: string;
   /** 0 = first play of the part. */
   repeat: number;
   repeats: number;
@@ -219,16 +221,22 @@ export interface ChallengeSettings {
   stepBpm: number;
 }
 
-/** Highest level a challenge run reached (by tempo, then stage). */
+/**
+ * Highest level a challenge run passed (by tempo, then stage): the player held the accuracy to move
+ * up from it. Levels only played do not count.
+ */
 export interface ChallengeResult {
   stages: number;
   /** 0-based. */
   maxStage: number;
   maxBpm: number;
+  /** Highest tempo each stage pattern was passed at, by pattern id (for a song: its parts' patterns). */
+  patterns?: Array<{ patternId: string; maxBpm: number }>;
 }
 
+/** v2: `challenge` is the highest level passed; v1 stored the highest one played and drops it on load. */
 export interface RunRecord {
-  formatVersion: 1;
+  formatVersion: 2;
   id: string;
   patternId: string;
   mode: RunMode;

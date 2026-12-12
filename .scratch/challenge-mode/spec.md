@@ -17,7 +17,7 @@ Quelle: FR-14, FR-15 und FR-17 in `FEATURE-REQUESTS.md`.
 - **Zeitpunkt:** Ein Wechsel wird frühestens `ANNOUNCE_BARS` (2) Takte nach der Entscheidung wirksam, immer auf einer Taktgrenze und am Ende eines Pattern-Durchlaufs (ein Pattern über 2 Takte wird zu Ende gespielt).
 - **Einstellungen** (Settings → Challenge, Defaults): Aufstieg ab 90 %, über 4 Takte, Schrittweite 5 BPM.
 - **Ergebnis:** Modus „Challenge“ (`RunMode = 'challenge'`). Der Lauf speichert zusätzlich das höchste erreichte Tempo und die Stufe dazu (`RunRecord.challenge`, optional, auch im `ScoreEntry`). Das Ergebnis zeigt „Highest level: 125 BPM · stage 2/3“ und „New challenge highscore“, wenn der Lauf den bisherigen übertrifft.
-- **Challenge-Highscore** (`challengeHighscore`): pro Pattern bzw. Song der Challenge-Lauf mit dem höchsten Tempo, bei Gleichstand die spätere Stufe, dann der frühere Lauf. Angezeigt in der Detailansicht und im Ergebnis neben dem Accuracy-Highscore („Challenge highscore ▲ 125 BPM“) und in der Library als „▲125“ vor der besten Stufe.
+- **Challenge-Highscore** (`challengeHighscore`, seit FR-18 nur geschaffte Level, siehe `.scratch/challenge-highscore/spec.md`): pro Pattern bzw. Song der Challenge-Lauf mit dem höchsten Tempo, bei Gleichstand die spätere Stufe, dann der frühere Lauf. Angezeigt in der Detailansicht und im Ergebnis neben dem Accuracy-Highscore („Challenge highscore ▲ 125 BPM“) und in der Library als „▲125“ vor der besten Stufe.
 
 ## Ankündigung (FR-15)
 

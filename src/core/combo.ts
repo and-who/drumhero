@@ -52,6 +52,14 @@ export function comboReverb(c: Combo): number {
   return (MAX_REVERB * (c.level - EFFECT_THRESHOLD)) / (1 - EFFECT_THRESHOLD);
 }
 
+/**
+ * Volume factor 0..1 of click and preview in a challenge run with combo: the guide sounds fade out
+ * as the meter fills and are silent at a full meter, so the player has to hold the time alone.
+ */
+export function comboGuideVolume(c: Combo): number {
+  return 1 - c.level;
+}
+
 /** Combo level at which each drone voice starts to fade in (root, fifth, octave, shimmer). */
 const DRONE_VOICE_STARTS = [0.1, 0.35, 0.6, 0.85];
 /** Level range over which a voice fades in fully. */

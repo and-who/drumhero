@@ -77,6 +77,12 @@ export function tierFor(accuracy: number): Tier {
   return TIER_MIN.find((t) => accuracy >= t.min)?.tier ?? 'C';
 }
 
+/** True if tier `a` is better than tier `b`. */
+export function betterTier(a: Tier, b: Tier): boolean {
+  const rank = (t: Tier) => TIER_MIN.findIndex((m) => m.tier === t);
+  return rank(a) < rank(b);
+}
+
 /** Mean and sample standard deviation of signed offsets. */
 function handTiming(xs: number[]): HandTiming {
   const count = xs.length;

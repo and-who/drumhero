@@ -1719,6 +1719,31 @@ input.bpm-input {
   text-shadow: 0 0 var(--glow-tier) currentColor;
 }
 
+.score-tier {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.tier-new-highscore {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--perfect);
+  border-radius: var(--radius);
+  color: var(--perfect);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tier-new-highscore .muted {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .tier-S {
   color: var(--perfect);
 }

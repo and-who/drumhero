@@ -138,8 +138,8 @@ export interface IAudioEngine {
   outputLatency(): number;
   /** Schedules a click sound at clock time `time`. */
   scheduleClick(click: ScheduledClick): void;
-  /** Plays the theme's stroke sound immediately, with a reverb send 0..1 (default dry). */
-  playHit(accent: boolean, reverb?: number): void;
+  /** Plays the theme's stroke sound immediately at gain 0..1 (see core/hitGain), with a reverb send 0..1 (default dry). */
+  playHit(gain: number, reverb?: number): void;
   /** Switches stroke sound, drone and pluck to those of the theme; a drone already playing keeps its sound. */
   setTheme(theme: ThemeId): void;
   /**
@@ -151,6 +151,11 @@ export interface IAudioEngine {
   scheduleDronePluck(time: number): void;
   /** Schedules the preview sound of a note at its clock time, panned to its hand. */
   schedulePreview(note: ScheduledNote): void;
+  /**
+   * Scales the click and preview volume by `level` 0..1 on top of the settings (1 = as set),
+   * fading smoothly; it affects scheduled sounds too.
+   */
+  setGuideLevel(level: number): void;
   /** Applies immediately, also to sounds that are already playing (e.g. during a run). */
   setVolumes(v: Settings['volumes']): void;
   /** Cancels all scheduled, not yet played clicks and previews. */

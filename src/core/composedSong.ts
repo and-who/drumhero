@@ -142,7 +142,7 @@ export function buildSongPattern(
   let offset = 0;
   for (const { pattern, repeats } of resolved) {
     for (let r = 0; r < repeats; r++) {
-      sections.push({ at: offset, name: pattern.name, repeat: r, repeats });
+      sections.push({ at: offset, name: pattern.name, patternId: pattern.id, repeat: r, repeats });
       for (const n of pattern.notes) {
         notes.push({ ...n, at: n.at + offset, ...(n.grace ? { grace: { ...n.grace } } : {}) });
       }

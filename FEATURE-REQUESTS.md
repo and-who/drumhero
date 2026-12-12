@@ -56,6 +56,8 @@ Eingereicht: 2026-12-11
 | FR-15 | Pattern- und Tempowechsel ankündigen (Text, der bis zum Wechsel anschwillt) | [.scratch/challenge-mode/spec.md](.scratch/challenge-mode/spec.md) |
 | FR-16 | Schlag-Sound bei jedem Treffer leicht zufällig verstimmen | [.scratch/hit-detune/spec.md](.scratch/hit-detune/spec.md) |
 | FR-17 | Button „Stop challenge“ in der Leiste oben, nur in der Challenge und statt Pause hervorgehoben | [.scratch/challenge-mode/spec.md](.scratch/challenge-mode/spec.md) |
+| FR-18 | Challenge-Highscore nur für geschaffte Level, Song-Challenge zählt auch für die Patterns | [.scratch/challenge-highscore/spec.md](.scratch/challenge-highscore/spec.md) |
+| FR-19 | „New highscore“ einblenden: live bei neuem Challenge-Highscore, fest neben dem Tier bei besserem Tier | [.scratch/challenge-highscore/spec.md](.scratch/challenge-highscore/spec.md) |
 
 ## Verworfen
 

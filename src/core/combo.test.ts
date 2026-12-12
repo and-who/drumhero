@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comboDrone, comboIntensity, comboReverb, emptyCombo, notePhase, updateCombo, type Combo } from './combo';
+import { comboDrone, comboGuideVolume, comboIntensity, comboReverb, emptyCombo, notePhase, updateCombo, type Combo } from './combo';
 import type { Grade, ScheduledNote } from './model';
 
 const play = (grades: Grade[], from: Combo = emptyCombo()) => grades.reduce(updateCombo, from);
@@ -31,6 +31,13 @@ describe('combo', () => {
     expect(updateCombo(full, 'wrongHand').level).toBeCloseTo(0.8);
     expect(play(['miss', 'miss'], full).level).toBeCloseTo(0.3);
     expect(updateCombo(emptyCombo(), 'miss').level).toBe(0);
+  });
+
+  it('fades the guide sounds out as the meter fills, silent at full', () => {
+    expect(comboGuideVolume(emptyCombo())).toBe(1);
+    expect(comboGuideVolume(play(Array(10).fill('perfect')))).toBeCloseTo(0.5);
+    expect(comboGuideVolume(play(Array(20).fill('perfect')))).toBe(0);
+    expect(comboGuideVolume(updateCombo(play(Array(20).fill('perfect')), 'miss'))).toBeCloseTo(0.35);
   });
 
   it('scales the effects with the level and pulses on the note', () => {

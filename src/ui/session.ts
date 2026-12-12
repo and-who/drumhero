@@ -2,8 +2,10 @@
 // Plain TypeScript, no React. The renderer pulls snapshots via getFrame().
 import type { GameFrame, IAudioEngine, InputAdapter, RawHit, SequencerOptions } from '../core/contracts';
 import { ANNOUNCE_BARS, Challenge, challengeStages } from '../core/challenge';
-import { comboDrone, comboReverb, emptyCombo, updateCombo, type Combo } from '../core/combo';
+import { passHighscores, type ChallengeBests } from '../core/scores';
+import { comboDrone, comboGuideVolume, comboReverb, emptyCombo, updateCombo, type Combo } from '../core/combo';
 import { Judge } from '../core/judge';
+import { hitGain } from '../core/hitGain';
 import type {
   Grade,
   Hand,
@@ -76,6 +78,14 @@ export interface Announcement {
   beatSec: number;
 }
 
+/** New challenge highscores the player just set, flashed on the screen. */
+export interface HighscoreFlash {
+  /** One line per highscore, e.g. "125 BPM · stage 2/3" or "Single Paradiddle · 125 BPM". */
+  lines: string[];
+  /** Clock time when it was set. */
+  at: number;
+}
+
 /** GameFrame plus extras the renderer can use (not part of the frozen contract). */
 export interface SessionFrame extends GameFrame {
   /** Clock time where the first non-count-in bar starts. */
@@ -95,6 +105,8 @@ export interface SessionFrame extends GameFrame {
   announcement: Announcement | null;
   /** True in a challenge run (the announcement says whether the level goes up or down). */
   challenge: boolean;
+  /** Challenge runs: the latest new highscore, null before the first one. */
+  highscore: HighscoreFlash | null;
 }
 
 export interface GameSessionOptions {
@@ -105,6 +117,8 @@ export interface GameSessionOptions {
   audio: IAudioEngine;
   /** Bars of a fixed run; default 8. */
   bars?: number;
+  /** Challenge runs: the highscores before this run, which passed levels can beat. */
+  challengeBests?: ChallengeBests;
   /** All active inputs; hits from every adapter count. */
   inputs: InputAdapter[];
   /** Called when a run ends and should be saved (fixed run completed, endless or challenge run stopped). */
@@ -190,6 +204,9 @@ export class GameSession {
   private challenge: Challenge | null = null;
   /** Challenge runs: next bar of the current segment to report once it is played. */
   private reportBar = 0;
+  /** Challenge runs: highscores to beat (updated when the run beats them) and the latest one beaten. */
+  private challengeBests: ChallengeBests | null = null;
+  private highscore: HighscoreFlash | null = null;
   private state: 'idle' | 'starting' | 'running' | 'paused' | 'done' = 'idle';
 
   constructor(opts: GameSessionOptions) {
@@ -229,9 +246,11 @@ export class GameSession {
       return;
     }
 
+    audio.setGuideLevel(1);
     audio.setVolumes(settings.volumes);
     const challenge = mode === 'challenge' ? new Challenge(challengeStages(pattern), bpm, settings.challenge) : null;
     this.challenge = challenge;
+    this.challengeBests = this.opts.challengeBests ?? null;
     this.seqBase = {
       pattern,
       bpm,
@@ -305,6 +324,7 @@ export class GameSession {
     if (hadInputs) for (const i of this.opts.inputs) i.stop();
     try {
       this.opts.audio.cancelScheduled();
+      this.opts.audio.setGuideLevel(1);
     } catch {
       // audio may never have been started
     }
@@ -335,6 +355,7 @@ export class GameSession {
         paused: false,
         announcement: null,
         challenge: this.challenge !== null,
+        highscore: null,
       };
     }
 
@@ -370,6 +391,7 @@ export class GameSession {
       paused,
       announcement: paused ? null : this.announcement(seq, now),
       challenge: this.challenge !== null,
+      highscore: this.highscore,
     };
   }
 
@@ -466,7 +488,7 @@ export class GameSession {
     if (this.state !== 'running' || !this.judge) return;
     const { audio, settings } = this.opts;
     // Sound first: latency matters more than anything else here.
-    audio.playHit(raw.velocity !== null && raw.velocity >= 0.8, this.combo ? comboReverb(this.combo) : 0);
+    audio.playHit(hitGain(raw.velocity), this.combo ? comboReverb(this.combo) : 0);
     const hit: Hit = {
       hand: raw.hand,
       time: audio.perfToAudioTime(raw.perfTimeMs) - calibrationFor(settings, kind) / 1000,
@@ -514,6 +536,8 @@ export class GameSession {
     if (this.challenge) this.reportBars(now - missSec);
     // Only while running: pausing or stopping cancels the scheduled sounds, which fades the drone out.
     if (this.combo) audio.setDrone(comboDrone(this.combo));
+    // Challenge: the click and preview fade out as the combo rises, the player has to keep the time.
+    if (this.combo && this.challenge) audio.setGuideLevel(comboGuideVolume(this.combo));
 
     if (this.opts.mode === 'fixed' && now > seq.endTime + missSec) this.finish();
   };
@@ -531,7 +555,12 @@ export class GameSession {
         if (this.notes[i].bar === bar) notes.push(this.notes[i]);
       }
       const judgements = notes.flatMap((n) => this.judged.get(n.index) ?? []);
-      challenge.barPlayed(bar, notes.length > 0 ? weightedAccuracy(judgements, notes.length) : null);
+      const pass = challenge.barPlayed(bar, notes.length > 0 ? weightedAccuracy(judgements, notes.length) : null);
+      if (pass && this.challengeBests) {
+        const { lines, bests } = passHighscores(pass, challenge.stageCount, this.opts.pattern.id, this.challengeBests);
+        this.challengeBests = bests;
+        if (lines.length > 0) this.highscore = { lines, at: this.opts.audio.now() };
+      }
     }
   }
 
@@ -570,7 +599,7 @@ export class GameSession {
     const judgements = [...judge.judgements];
     const challenge = this.challenge?.result();
     const record: RunRecord = {
-      formatVersion: 1,
+      formatVersion: 2,
       id: crypto.randomUUID(),
       patternId: pattern.id,
       mode,

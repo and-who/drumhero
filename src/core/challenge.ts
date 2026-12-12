@@ -13,7 +13,8 @@ const EPS = 1e-6;
 
 /**
  * The stages of a challenge: one per part of a composed song (in song order, repeats left out),
- * otherwise the pattern itself.
+ * otherwise the pattern itself. A part's stage has the id of the part's pattern, so what the player
+ * passes in a song also counts for that pattern.
  */
 export function challengeStages(pattern: Pattern): Pattern[] {
   const sections = pattern.sections;
@@ -24,7 +25,7 @@ export function challengeStages(pattern: Pattern): Pattern[] {
     const end = sections[i + 1]?.at ?? pattern.lengthBeats;
     stages.push({
       formatVersion: 1,
-      id: `${pattern.id}#${stages.length}`,
+      id: s.patternId ?? `${pattern.id}#${stages.length}`,
       name: s.name,
       timeSignature: pattern.timeSignature,
       lengthBeats: end - s.at,
@@ -48,6 +49,12 @@ interface Level {
   bpm: number;
 }
 
+/** A level the player passed: they held the accuracy on it, which moves the challenge up. */
+export interface ChallengePass extends Level {
+  /** The stage's pattern. */
+  pattern: Pattern;
+}
+
 export class Challenge {
   private readonly stages: readonly Pattern[];
   private readonly startBpm: number;
@@ -57,7 +64,10 @@ export class Challenge {
   private window: number[] = [];
   /** Level decided but not planned yet, and the first bar it may start at. */
   private next: (Level & { from: number }) | null = null;
+  /** Highest level passed. */
   private best: Level | null = null;
+  /** Highest tempo each stage pattern was passed at, by pattern id. */
+  private readonly patternBest = new Map<string, number>();
 
   constructor(stages: readonly Pattern[], startBpm: number, settings: ChallengeSettings) {
     if (stages.length === 0) throw new Error('A challenge needs at least one stage');
@@ -77,31 +87,49 @@ export class Challenge {
     return this.bars.length;
   }
 
-  /** Reports a bar played to its end, in playing order; accuracy null = the bar had no notes. */
-  barPlayed(bar: number, accuracy: number | null): void {
+  get stageCount(): number {
+    return this.stages.length;
+  }
+
+  /**
+   * Reports a bar played to its end, in playing order; accuracy null = the bar had no notes.
+   * Returns the level if this bar passed it (the accuracy was held), otherwise null. At the top
+   * there is no level to move up to, but holding the accuracy still passes the level.
+   */
+  barPlayed(bar: number, accuracy: number | null): ChallengePass | null {
     const played = this.bars[bar];
-    if (!played) return;
-    const best = this.best;
-    if (!best || played.bpm > best.bpm || (played.bpm === best.bpm && played.stage > best.stage)) {
-      this.best = { stage: played.stage, bpm: played.bpm };
-    }
+    if (!played) return null;
     // A decided change is announced first; bars of an older level (e.g. replayed after a jump) don't count.
     const current = this.bars[this.bars.length - 1];
-    if (this.next || accuracy === null || played.stage !== current.stage || played.bpm !== current.bpm) return;
+    if (this.next || accuracy === null || played.stage !== current.stage || played.bpm !== current.bpm) return null;
 
     const { holdBars, upAccuracy } = this.settings;
     this.window = [...this.window, accuracy].slice(-Math.max(1, holdBars));
-    if (this.window.length < holdBars) return;
+    if (this.window.length < holdBars) return null;
     const mean = this.window.reduce((a, b) => a + b, 0) / this.window.length;
-    const level = mean >= upAccuracy ? this.levelUp(current) : null;
-    if (!level) return;
-    this.next = { ...level, from: bar + 1 + ANNOUNCE_BARS };
+    if (mean < upAccuracy) return null;
     this.window = [];
+    const level = this.levelUp(current);
+    if (level) this.next = { ...level, from: bar + 1 + ANNOUNCE_BARS };
+    return this.pass(current);
   }
 
-  /** Highest level played so far (by tempo, then stage); null before the first bar ended. */
+  /** Highest level passed so far (by tempo, then stage); null before the first one is passed. */
   result(): ChallengeResult | null {
-    return this.best && { stages: this.stages.length, maxStage: this.best.stage, maxBpm: this.best.bpm };
+    const best = this.best;
+    if (!best) return null;
+    const patterns = [...this.patternBest].map(([patternId, maxBpm]) => ({ patternId, maxBpm }));
+    return { stages: this.stages.length, maxStage: best.stage, maxBpm: best.bpm, patterns };
+  }
+
+  private pass(level: Level): ChallengePass {
+    const best = this.best;
+    if (!best || level.bpm > best.bpm || (level.bpm === best.bpm && level.stage > best.stage)) {
+      this.best = { stage: level.stage, bpm: level.bpm };
+    }
+    const pattern = this.stages[level.stage];
+    this.patternBest.set(pattern.id, Math.max(this.patternBest.get(pattern.id) ?? 0, level.bpm));
+    return { stage: level.stage, bpm: level.bpm, pattern };
   }
 
   private planNext(bar: number): BarPlan {
@@ -127,5 +155,4 @@ export class Challenge {
     if (cur.bpm >= CHALLENGE_MAX_BPM) return null;
     return { stage: 0, bpm: clampBpm(cur.bpm + this.settings.stepBpm) };
   }
-
 }

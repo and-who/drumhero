@@ -10,6 +10,7 @@ import { migrateClickGrid } from '../core/clickGrid';
 import { migrateMidiSettings } from '../core/midiPads';
 import { migratePadNav } from '../core/padNav';
 import { validatePattern } from '../core/patternEditor';
+import { migrateRun } from '../core/scores';
 
 const DB_NAME = 'drumhero';
 // v2: adds the `patterns` store for custom patterns.
@@ -140,10 +141,10 @@ export async function saveRun(r: RunRecord): Promise<void> {
 export async function listRuns(patternId?: string): Promise<RunRecord[]> {
   const db = await openDb();
   const store = db.transaction(RUNS).objectStore(RUNS);
-  const runs = await req<RunRecord[]>(
+  const runs = await req<Array<Parameters<typeof migrateRun>[0]>>(
     patternId === undefined ? store.getAll() : store.index('patternId').getAll(patternId),
   );
-  return runs.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  return runs.map(migrateRun).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 }
 
 /** All valid custom patterns, sorted by name. Invalid stored patterns are skipped and logged. */

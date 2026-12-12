@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Hand } from '../core/model';
 import { assignPad, gmDrumName, isHandAware, padSide, type MidiConfig } from '../core/midiPads';
+import { hitGain } from '../core/hitGain';
 import {
   NAV_ACTIONS,
   NAV_LABEL,
@@ -76,7 +77,7 @@ export function MidiPadsView({ midi, padNav, audio, inputName, onChange, onPadNa
     const onHit = (hit: PadHit) => {
       const l = latest.current;
       // Silent until the audio context runs (it needs a click or key press on the page once).
-      audio.playHit(hit.velocity >= 0.8 * 127);
+      audio.playHit(hitGain(hit.velocity / 127));
       setStats((prev) => {
         const next = new Map(prev);
         const old = prev.get(hit.note);

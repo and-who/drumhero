@@ -14,7 +14,8 @@ import {
 } from '../core/model';
 import type { Draft } from '../core/patternEditor';
 import { RUDIMENTS } from '../core/rudiments';
-import { addToScoreBook, buildScoreBook, challengeHighscore, highscore, type ScoreBook } from '../core/scores';
+import { challengeStages } from '../core/challenge';
+import { addToScoreBook, buildScoreBook, challengeBests, challengeHighscore, highscore, type ChallengeBests, type ScoreBook } from '../core/scores';
 import { AudioEngine } from '../platform/audio';
 import { KeyboardAdapter } from '../platform/keyboard';
 import { MidiAdapter, isMidiSupported } from '../platform/midi';
@@ -58,7 +59,7 @@ const VOLUME_SAVE_DELAY_MS = 500;
 
 type View =
   | { name: 'start' }
-  | { name: 'game'; config: RunConfig; pattern: Pattern; runId: number; bars?: number }
+  | { name: 'game'; config: RunConfig; pattern: Pattern; runId: number; bars?: number; challengeBests?: ChallengeBests }
   | {
       name: 'result';
       config: RunConfig;
@@ -230,7 +231,9 @@ export function App() {
     setConfig((prev) => (c.mode === 'challenge' ? { ...c, mode: prev.mode } : c));
     // A composed song is played once from start to end in a fixed run (endless runs loop it).
     const bars = isComposedSongId(pattern.id) ? partBars(pattern) : undefined;
-    await open({ name: 'game', config: c, pattern, runId: Date.now(), bars });
+    const bests =
+      c.mode === 'challenge' ? challengeBests(scores, pattern.id, challengeStages(pattern).map((s) => s.id)) : undefined;
+    await open({ name: 'game', config: c, pattern, runId: Date.now(), bars, challengeBests: bests });
   };
 
   const handleFinish = (c: RunConfig, pattern: Pattern, record: RunRecord, timeline: RunTimeline) => {
@@ -332,6 +335,7 @@ export function App() {
           config={c}
           pattern={pattern}
           bars={view.bars}
+          challengeBests={view.challengeBests}
           settings={settings}
           audio={audio}
           onVolumesChange={changeVolumes}
@@ -350,6 +354,7 @@ export function App() {
           previousBest={view.previousBest}
           previousChallengeBest={view.previousChallengeBest}
           history={scores.get(view.record.patternId) ?? []}
+          songName={(id) => composedSongs.find((s) => s.id === id)?.name}
           patternName={view.pattern.name}
           config={view.config}
           settings={settings}
@@ -450,7 +455,7 @@ export function App() {
                 // so the audio context may start here.
                 audio.setTheme(id);
                 audio.resume().then(
-                  () => audio.playHit(true),
+                  () => audio.playHit(1),
                   () => {},
                 );
               }}

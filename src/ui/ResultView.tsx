@@ -1,6 +1,6 @@
 import type { ChallengeResult, Grade, HandTiming, RunRecord, RunTimeline, Settings, TempoSummary } from '../core/model';
 import { beatsChallenge, challengeLevelText, type ScoreEntry } from '../core/scores';
-import { suggestBpm } from '../core/summary';
+import { betterTier, suggestBpm, tierFor } from '../core/summary';
 import type { RunConfig } from './App';
 import { ResultTempo } from './ResultTempo';
 import { ResultTimeline } from './ResultTimeline';
@@ -16,6 +16,8 @@ interface Props {
   previousChallengeBest: ChallengeResult | null;
   /** All attempts of this pattern, including this run. */
   history: readonly ScoreEntry[];
+  /** Name of a composed song by id, for challenge highscores set in a song. */
+  songName: (id: string) => string | undefined;
   patternName: string;
   config: RunConfig;
   settings: Settings;
@@ -48,7 +50,7 @@ function tempoText(t: TempoSummary, bpm: number | null): string {
   return `${pctText(t.deviationPct)}${played} (${word})`;
 }
 
-export function ResultView({ record, timeline, previousBest, previousChallengeBest, history, patternName, config, settings, saveError, onAgain, onBack }: Props) {
+export function ResultView({ record, timeline, previousBest, previousChallengeBest, history, songName, patternName, config, settings, saveError, onAgain, onBack }: Props) {
   const s = record.summary;
   let suggestion: number | null = null;
   if (record.mode === 'fixed') {
@@ -58,6 +60,8 @@ export function ResultView({ record, timeline, previousBest, previousChallengeBe
       suggestion = null;
     }
   }
+  const previousTier = previousBest === null ? null : tierFor(previousBest);
+  const tierUp = previousTier !== null && betterTier(s.tier, previousTier);
 
   return (
     <div className="panel panel-wide result">
@@ -70,19 +74,27 @@ export function ResultView({ record, timeline, previousBest, previousChallengeBe
 
       <div className="result-body">
         <div className="score">
-          <span className={`tier tier-${s.tier}`}>{s.tier}</span>
+          <span className="score-tier">
+            <span className={`tier tier-${s.tier}`}>{s.tier}</span>
+            {tierUp && previousBest !== null && (
+              <span className="tier-new-highscore">
+                New highscore
+                <span className="muted small">
+                  previous best {previousTier} · {previousBest.toFixed(1)} %
+                </span>
+              </span>
+            )}
+          </span>
           <span className="accuracy">{s.accuracy.toFixed(1)} %</span>
           <span className="muted small">accuracy</span>
         </div>
 
         <table className="stats">
           <tbody>
-            {record.challenge && (
+            {record.mode === 'challenge' && (
               <tr>
-                <td>Highest level</td>
-                <td>
-                  {challengeLevelText(record.challenge)}
-                </td>
+                <td>Highest level passed</td>
+                <td>{record.challenge ? challengeLevelText(record.challenge) : 'none yet'}</td>
               </tr>
             )}
             {GRADES.map(({ grade, label }) => (
@@ -133,7 +145,7 @@ export function ResultView({ record, timeline, previousBest, previousChallengeBe
           {previousChallengeBest ? ` Previous best: ${challengeLevelText(previousChallengeBest)}` : ''}
         </p>
       )}
-      {previousBest !== null && s.accuracy > previousBest && (
+      {previousBest !== null && s.accuracy > previousBest && !tierUp && (
         <p className="new-highscore">New highscore! Previous best: {previousBest.toFixed(1)} %</p>
       )}
       {suggestion !== null && (
@@ -159,7 +171,7 @@ export function ResultView({ record, timeline, previousBest, previousChallengeBe
         </button>
       </div>
 
-      <ScoreHistory entries={history} />
+      <ScoreHistory entries={history} songName={songName} />
 
       <ResultTempo timeline={timeline} judgements={record.judgements} />
 
