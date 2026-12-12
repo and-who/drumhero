@@ -1,6 +1,6 @@
 // Canvas renderer for the game view. Runs on requestAnimationFrame, reads a GameFrame snapshot
 // each frame and never touches React.
-import { approachHeat, comboIntensity, emptyCombo, notePhase, streakHeat, updateCombo, type Combo } from '../core/combo';
+import { approachHeat, comboIntensity, emptyCombo, notePhase, noteStreakFx, streakHeat, updateCombo, type Combo } from '../core/combo';
 import type { GameFrame } from '../core/contracts';
 import { emptyHandMeter, handMeterScore, updateHandMeter, type HandMeter } from '../core/handMeter';
 import { windowsOf } from '../core/profiles';
@@ -160,6 +160,8 @@ interface Meters {
 interface StreakFx {
   /** Smoothed heat 0..1. */
   heat: number;
+  /** Smoothed strength 0..1 of the effects on the falling notes (see `noteStreakFx`). */
+  noteHeat: number;
   /** Streak at the last update and the frame time of that update (null before the first one). */
   streak: number;
   at: number | null;
@@ -246,7 +248,7 @@ export function startRenderer(
     tempo: emptyTempoTrack(),
     seen: new Set(),
     feedback: { L: null, R: null },
-    streakFx: { heat: 0, streak: 0, at: null, grewAt: -Infinity },
+    streakFx: { heat: 0, noteHeat: 0, streak: 0, at: null, grewAt: -Infinity },
   };
   // The combo effects outside the canvas (pulsing borders, screen edge) follow `--combo-pulse` in CSS,
   // the controls above the minimap take its width from `--minimap-width`, the tempo buttons sit
@@ -388,9 +390,10 @@ function render(
   ctx.restore();
 
   // Notes (draw later notes first so earlier ones end up on top)
+  const noteFx = meters.combo ? meters.streakFx.noteHeat : 0;
   for (let i = f.visibleNotes.length - 1; i >= 0; i--) {
     const note = f.visibleNotes[i];
-    drawNote(ctx, note, f.judged.get(note.index), now, lanes, yOf, theme);
+    drawNote(ctx, note, f.judged.get(note.index), now, lanes, yOf, theme, noteFx, pulse);
   }
 
   drawStrokeMarks(ctx, f, lanes, yOf, theme);
@@ -523,7 +526,9 @@ const STREAK_POP_SEC = 0.12;
 
 /** Moves the shown streak heat toward the current streak and notes when the streak grew. */
 function updateStreakFx(fx: StreakFx, combo: Combo, now: number): void {
-  fx.heat = approachHeat(fx.heat, streakHeat(combo.streak), fx.at === null ? 0 : now - fx.at);
+  const dt = fx.at === null ? 0 : now - fx.at;
+  fx.heat = approachHeat(fx.heat, streakHeat(combo.streak), dt);
+  fx.noteHeat = approachHeat(fx.noteHeat, noteStreakFx(combo.streak), dt);
   if (combo.streak > fx.streak) fx.grewAt = now;
   fx.streak = combo.streak;
   fx.at = now;
@@ -1495,6 +1500,8 @@ function drawNote(
   lanes: Lanes,
   yOf: (t: number) => number,
   theme: GameTheme,
+  streakFx: number,
+  pulse: number,
 ): void {
   let alpha = 1;
   let fill: string = note.accent ? (note.hand === 'L' ? theme.LAccent : theme.RAccent) : theme[note.hand];
@@ -1529,11 +1536,16 @@ function drawNote(
   const noteH = (note.accent ? 28 : 20) * s;
   const noteW = laneW - (note.accent ? 12 : 28) * s;
   const x = lanes.x(note.hand, y) + (laneW - noteW) / 2;
+  // Streak effects only on notes still to be played; judged ones fade out as usual.
+  const fx = judgement ? 0 : streakFx;
+  if (fx > 0.01) drawNoteTrail(ctx, note, now, lanes, yOf, fill, noteW / laneW, fx);
   ctx.fillStyle = fill;
   ctx.shadowColor = fill;
+  if (fx > 0.01) ctx.shadowBlur = theme.glow + (10 + 14 * pulse) * fx * s;
   roundRect(ctx, x, y - noteH / 2, noteW, noteH, 6);
   ctx.fill();
   ctx.shadowBlur = 0;
+  if (fx > 0.01) drawNoteShimmer(ctx, note, now, x, y - noteH / 2, noteW, noteH, fx);
   if (note.accent) {
     ctx.strokeStyle = theme.accentRing;
     ctx.lineWidth = 2;
@@ -1545,6 +1557,101 @@ function drawNote(
   ctx.textBaseline = 'middle';
   ctx.fillText(note.accent ? note.hand + '>' : note.hand, x + noteW / 2, y + 1);
   ctx.globalAlpha = 1;
+}
+
+/** Seconds of travel a note's trail covers at full streak strength. */
+const NOTE_TRAIL_SEC = 0.28;
+/** Sparks in a trail at full strength; they appear from half strength on. */
+const NOTE_SPARKS = 5;
+/** Seconds a shimmer takes to sweep across a note, and the pause until the next one. */
+const SHIMMER_SEC = 0.5;
+const SHIMMER_GAP_SEC = 0.7;
+
+/**
+ * Comet trail behind a falling note on a perfect streak: a tapering glow up the lane, growing with
+ * the strength `fx`, and from half strength on a few sparks drifting down through it.
+ */
+function drawNoteTrail(
+  ctx: CanvasRenderingContext2D,
+  note: ScheduledNote,
+  now: number,
+  lanes: Lanes,
+  yOf: (t: number) => number,
+  color: string,
+  widthRatio: number,
+  fx: number,
+): void {
+  const trailSec = NOTE_TRAIL_SEC * (0.4 + 0.6 * fx);
+  const y0 = yOf(note.time);
+  const y1 = yOf(note.time + trailSec);
+  if (y0 - y1 < 2) return;
+  const half = (y: number, taper: number) => (lanes.w(y) * widthRatio * taper) / 2;
+  const cx = (y: number) => lanes.x(note.hand, y) + lanes.w(y) / 2;
+  ctx.save();
+  const grad = ctx.createLinearGradient(0, y0, 0, y1);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, 'transparent');
+  ctx.globalAlpha *= 0.55 * fx;
+  ctx.fillStyle = grad;
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.moveTo(cx(y0) - half(y0, 1), y0);
+  ctx.lineTo(cx(y0) + half(y0, 1), y0);
+  ctx.lineTo(cx(y1) + half(y1, 0.3), y1);
+  ctx.lineTo(cx(y1) - half(y1, 0.3), y1);
+  ctx.closePath();
+  ctx.fill();
+
+  const sparks = Math.round(NOTE_SPARKS * Math.max(0, (fx - 0.5) / 0.5));
+  ctx.fillStyle = '#fff';
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 8;
+  for (let j = 0; j < sparks; j++) {
+    // Fixed per note and spark, so the sparks need no state: each loops down the trail at its own pace.
+    const seed = hash01(note.index * 31 + j * 7);
+    const along = (now * (1.2 + seed) + seed * 5) % 1;
+    const y = y1 + (y0 - y1) * along;
+    const x = cx(y) + (hash01(note.index * 17 + j * 13) - 0.5) * 2 * half(y, 1 - 0.7 * (1 - along));
+    ctx.globalAlpha = 0.9 * fx * along;
+    ctx.beginPath();
+    ctx.arc(x, y, (1 + 1.5 * seed) * lanes.scale(y), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** A bright band sweeping across a note now and then on a perfect streak, as strong as `fx`. */
+function drawNoteShimmer(
+  ctx: CanvasRenderingContext2D,
+  note: ScheduledNote,
+  now: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fx: number,
+): void {
+  // Offset per note, so the notes do not all flash at once.
+  const t = (now + hash01(note.index) * (SHIMMER_SEC + SHIMMER_GAP_SEC)) % (SHIMMER_SEC + SHIMMER_GAP_SEC);
+  if (t > SHIMMER_SEC) return;
+  const bandX = x - w * 0.3 + (w * 1.6 * t) / SHIMMER_SEC;
+  ctx.save();
+  roundRect(ctx, x, y, w, h, 6);
+  ctx.clip();
+  const grad = ctx.createLinearGradient(bandX - w * 0.2, 0, bandX + w * 0.2, 0);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.85)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.globalAlpha *= fx;
+  ctx.fillStyle = grad;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+}
+
+/** Deterministic pseudo-random number 0..1 for an integer. */
+function hash01(n: number): number {
+  const v = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return v - Math.floor(v);
 }
 
 function feedbackText(j: Judgement): string {

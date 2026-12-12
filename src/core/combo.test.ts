@@ -7,6 +7,8 @@ import {
   comboIntensity,
   comboReverb,
   emptyCombo,
+  NOTE_FX_STREAK,
+  noteStreakFx,
   notePhase,
   streakHeat,
   updateCombo,
@@ -50,6 +52,14 @@ describe('combo', () => {
     expect(streakHeat(10)).toBeGreaterThan(streakHeat(5));
     expect(streakHeat(200)).toBeLessThanOrEqual(1);
     expect(streakHeat(200)).toBeGreaterThan(0.99);
+  });
+
+  it('lights the falling notes up only above the streak threshold', () => {
+    expect(noteStreakFx(0)).toBe(0);
+    expect(noteStreakFx(NOTE_FX_STREAK)).toBe(0);
+    expect(noteStreakFx(NOTE_FX_STREAK + 1)).toBeGreaterThan(0.3);
+    expect(noteStreakFx(NOTE_FX_STREAK + 20)).toBeGreaterThan(noteStreakFx(NOTE_FX_STREAK + 1));
+    expect(noteStreakFx(500)).toBe(1);
   });
 
   it('shows the heat rising fast and fading out slower', () => {

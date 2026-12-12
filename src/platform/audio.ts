@@ -1,6 +1,7 @@
 import type { ComboDrone } from '../core/combo';
 import type { IAudioEngine } from '../core/contracts';
 import type { Hand, ScheduledClick, ScheduledNote, Settings, ThemeId } from '../core/model';
+import type { PreviewStroke } from '../core/preview';
 import {
   DRONE_FREQS,
   THEME_SOUNDS,
@@ -276,13 +277,34 @@ export class AudioEngine implements IAudioEngine {
 
   playHit(gain: number, reverb = 0, echo = 0): void {
     const ctx = this.ctx;
-    if (!ctx || !this.hitGain) return;
+    if (!ctx) return;
+    this.strike(ctx, gain, reverb, echo, ctx.currentTime, null);
+  }
+
+  scheduleStroke(stroke: PreviewStroke): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.strike(ctx, stroke.gain, 0, 0, Math.max(stroke.time, ctx.currentTime), PREVIEW_PAN[stroke.hand]);
+  }
+
+  /**
+   * The theme's stroke sound at clock time `when`, optionally panned. Scheduled strokes (with a pan)
+   * are stopped by cancelScheduled().
+   */
+  private strike(ctx: AudioContext, gain: number, reverb: number, echo: number, when: number, pan: number | null): void {
+    if (!this.hitGain) return;
     const bufs = this.buffersOf(ctx, this.theme);
     const spec = THEME_SOUNDS[this.theme].drum;
     const g = ctx.createGain();
     g.gain.value = gain;
-    g.connect(this.hitGain);
     const nodes: AudioNode[] = [g];
+    if (pan === null) g.connect(this.hitGain);
+    else {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = pan;
+      g.connect(panner).connect(this.hitGain);
+      nodes.push(panner);
+    }
     const send = Math.max(reverb, spec.reverb ?? 0);
     if (send > 0 && this.reverb) {
       // The send only feeds the stroke in; the tail keeps ringing in the convolver after it ends.
@@ -307,9 +329,11 @@ export class AudioEngine implements IAudioEngine {
       node.connect(g);
       nodes.push(src, ...chain);
       src.onended = () => {
+        this.scheduled.delete(src);
         if (--pending === 0) for (const n of nodes) n.disconnect();
       };
-      src.start();
+      if (pan !== null) this.scheduled.add(src);
+      src.start(when);
     };
     if (bufs.noise && spec.noise) {
       const src = ctx.createBufferSource();
@@ -554,8 +578,8 @@ export class AudioEngine implements IAudioEngine {
 
   cancelScheduled(): void {
     this.releaseDrone();
+    // onended stays: it fires on stop() too and disconnects the rest of each sound's nodes.
     for (const src of this.scheduled) {
-      src.onended = null;
       try {
         src.stop();
       } catch {

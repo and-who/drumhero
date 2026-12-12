@@ -64,6 +64,22 @@ export function approachHeat(current: number, target: number, dt: number): numbe
   return target + (current - target) * Math.exp(-Math.max(0, dt) / tau);
 }
 
+/** Perfect strokes in a row above which the falling notes get extra effects (trail, shimmer, sparks). */
+export const NOTE_FX_STREAK = 10;
+/** Strength the note effects start with, so the step over the threshold is visible. */
+const NOTE_FX_BASE = 0.35;
+/** Further perfect strokes over which the note effects grow to full strength. */
+const NOTE_FX_RAMP = 30;
+
+/**
+ * Strength 0..1 of the extra effects on the falling notes: 0 up to `NOTE_FX_STREAK` perfect strokes
+ * in a row, then a clear start that grows to 1 over the next `NOTE_FX_RAMP` strokes. A break drops it to 0.
+ */
+export function noteStreakFx(streak: number): number {
+  if (streak <= NOTE_FX_STREAK) return 0;
+  return NOTE_FX_BASE + (1 - NOTE_FX_BASE) * Math.min(1, (streak - NOTE_FX_STREAK) / NOTE_FX_RAMP);
+}
+
 /** Reverb send at full combo; the stroke stays clearly in front of its tail. */
 const MAX_REVERB = 0.6;
 

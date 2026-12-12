@@ -3,6 +3,7 @@
 //   src/platform/*  – AudioEngine, input adapters, storage (browser APIs)
 //   src/ui/*        – GameSession, canvas renderer, React views
 import type { ComboDrone } from './combo';
+import type { PreviewStroke } from './preview';
 import type {
   ClickGrid,
   ComposedSong,
@@ -162,6 +163,11 @@ export interface IAudioEngine {
   scheduleDronePluck(time: number): void;
   /** Schedules the preview sound of a note at its clock time, panned to its hand. */
   schedulePreview(note: ScheduledNote): void;
+  /**
+   * Schedules the theme's stroke sound at the stroke's clock time, panned to its hand (pattern
+   * preview outside of runs). cancelScheduled() stops it.
+   */
+  scheduleStroke(stroke: PreviewStroke): void;
   /**
    * Scales the click and preview volume by `level` 0..1 on top of the settings (1 = as set),
    * fading smoothly; it affects scheduled sounds too.

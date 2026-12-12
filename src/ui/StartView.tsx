@@ -8,13 +8,16 @@ import {
   type PatternLookup,
   type SongDraft,
 } from '../core/composedSong';
-import type { ComposedSong, Pattern } from '../core/model';
+import type { IAudioEngine } from '../core/contracts';
+import type { ClickGrid, ComposedSong, Pattern } from '../core/model';
 import { SUBDIVISIONS, createDraft, draftFromPattern, type Draft } from '../core/patternEditor';
 import { RUDIMENTS, RUDIMENT_TIERS } from '../core/rudiments';
 import { averageHighscore, challengeHighscore, challengeLevelText, highscore, type ScoreBook } from '../core/scores';
 import { bpmTier, tierFor } from '../core/summary';
 import type { RunConfig } from './App';
 import { useConfirm } from './ConfirmDialog';
+import { usePatternPreview } from './patternPreview';
+import { PreviewButton } from './PreviewButton';
 import { ScoreHistory } from './ScoreHistory';
 
 interface Props {
@@ -24,6 +27,9 @@ interface Props {
   /** Resolves rudiments and custom patterns (the parts of composed songs). */
   lookup: PatternLookup;
   scores: ScoreBook;
+  /** Plays the preview of the selected pattern. */
+  audio: IAudioEngine;
+  clickGrid: ClickGrid;
   onChange: (c: RunConfig) => void;
   onStart: (c: RunConfig) => Promise<void>;
   onEdit: (draft: Draft) => void;
@@ -31,6 +37,9 @@ interface Props {
   /** Opens the song builder; `createdAt` is null for a new song (also for a duplicate). */
   onEditComposedSong: (draft: SongDraft, createdAt: string | null) => void;
   onDeleteComposedSong: (song: ComposedSong) => Promise<void>;
+  /** Names of the expanded pattern groups; kept by the app so they survive leaving the view. */
+  openTiers: ReadonlySet<string>;
+  onToggleTier: (name: string) => void;
 }
 
 const MIN_BPM = 20;
@@ -57,8 +66,8 @@ export function patternMeta(p: Pattern): string {
   return `${p.timeSignature.join('/')} · ${grid}${bars > 1 ? ` · ${bars} bars` : ''}`;
 }
 
-/** Read-only sticking grid of a pattern, one row per bar. */
-export function StickingPreview({ pattern }: { pattern: Pattern }) {
+/** Read-only sticking grid of a pattern, one row per bar; `step` marks the cell the preview plays. */
+export function StickingPreview({ pattern, step = null }: { pattern: Pattern; step?: number | null }) {
   const r = draftFromPattern(pattern);
   if (!r.ok) return <p className="muted small">No preview available.</p>;
   const { cells, bars, subdivision } = r.draft;
@@ -75,6 +84,7 @@ export function StickingPreview({ pattern }: { pattern: Pattern }) {
                 cell ? `hand-${cell.hand}` : 'rest',
                 cell?.accent ? 'accent' : '',
                 j % subdivision === 0 ? 'beat-start' : '',
+                bar * perBar + j === step ? 'playing' : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
@@ -90,14 +100,15 @@ export function StickingPreview({ pattern }: { pattern: Pattern }) {
 }
 
 /** The parts of a composed song, in playing order, with problems that keep it from being played. */
-function SongParts({ song, lookup, errors }: { song: ComposedSong; lookup: PatternLookup; errors: string[] }) {
+function SongParts(props: { song: ComposedSong; lookup: PatternLookup; errors: string[]; playingPart: number | null }) {
+  const { song, lookup, errors, playingPart } = props;
   return (
     <>
       <ol className="song-overview">
         {song.parts.map((part, i) => {
           if (isSoloPart(part)) {
             return (
-              <li key={i}>
+              <li key={i} className={i === playingPart ? 'playing' : ''}>
                 <span className="pattern-name">Solo</span>
                 <span className="pattern-meta">× {part.repeats} · 1 bar · not judged</span>
               </li>
@@ -105,7 +116,7 @@ function SongParts({ song, lookup, errors }: { song: ComposedSong; lookup: Patte
           }
           const p = lookup(part.patternId);
           return (
-            <li key={i} className={p ? '' : 'missing'}>
+            <li key={i} className={[p ? '' : 'missing', i === playingPart ? 'playing' : ''].filter(Boolean).join(' ')}>
               <span className="pattern-name">{p?.name ?? 'Missing pattern'}</span>
               <span className="pattern-meta">
                 {part.repeats > 1 ? `× ${part.repeats}` : '× 1'}
@@ -134,7 +145,7 @@ function composedMeta(s: ComposedSong, lookup: PatternLookup): string {
   return `${r.pattern.timeSignature.join('/')} · ${parts} · ${bars === 1 ? '1 bar' : `${bars} bars`}`;
 }
 
-function BestTier(props: { scores: ScoreBook; id: string }) {
+export function BestTier(props: { scores: ScoreBook; id: string }) {
   const best = highscore(props.scores.get(props.id) ?? []);
   if (!best) return null;
   const label = `Best ${best.accuracy.toFixed(1)} % · tier ${best.tier}`;
@@ -146,7 +157,7 @@ function BestTier(props: { scores: ScoreBook; id: string }) {
 }
 
 /** Highest challenge tempo of a pattern, next to its best tier. */
-function BestChallenge(props: { scores: ScoreBook; id: string }) {
+export function BestChallenge(props: { scores: ScoreBook; id: string }) {
   const best = challengeHighscore(props.scores.get(props.id) ?? []);
   if (!best) return null;
   const label = `Challenge highscore ${challengeLevelText(best.challenge)}`;
@@ -216,8 +227,18 @@ function PatternList<T extends { id: string; name: string }>(
   );
 }
 
-/** A collapsible tier of rudiments; the head shows the mean highscore of its played patterns. */
-function TierGroup(props: Omit<ItemsProps<Pattern>, 'label' | 'meta'> & { name: string; open: boolean; onToggle: () => void }) {
+/**
+ * A collapsible group of patterns (a rudiment tier, my patterns); the head shows how many were played
+ * and the mean highscore of those. Shared by the library and the song builder.
+ */
+export function PatternGroup(props: {
+  name: string;
+  patterns: Pattern[];
+  scores: ScoreBook;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
   const avg = averageHighscore(props.scores, props.patterns.map((p) => p.id));
   const total = props.patterns.length;
   const label =
@@ -240,7 +261,7 @@ function TierGroup(props: Omit<ItemsProps<Pattern>, 'label' | 'meta'> & { name: 
           )}
         </span>
       </button>
-      {props.open && <PatternItems {...props} label={props.name} meta={patternMeta} />}
+      {props.open && props.children}
     </div>
   );
 }
@@ -250,7 +271,6 @@ export function StartView(props: Props) {
   const [error, setError] = useState<string | null>(null);
   const confirm = useConfirm();
   const [bpmText, setBpmText] = useState(String(config.bpm));
-  const [openTiers, setOpenTiers] = useState<ReadonlySet<string>>(new Set());
   const bpm = Number(bpmText);
   const bpmValid = Number.isFinite(bpm) && bpm >= MIN_BPM && bpm <= MAX_BPM;
   const builtIn = RUDIMENTS.find((p) => p.id === config.patternId);
@@ -259,6 +279,8 @@ export function StartView(props: Props) {
   const composedBuild = composed ? buildSongPattern(composed, lookup) : null;
   const selected = builtIn ?? custom ?? (composedBuild?.ok ? composedBuild.pattern : undefined);
   const title = selected?.name ?? composed?.name;
+  const previewBpm = bpmValid ? bpm : config.bpm;
+  const preview = usePatternPreview(props.audio, selected ?? null, previewBpm, props.clickGrid);
 
   const run = (action: () => Promise<void>) => {
     setError(null);
@@ -295,20 +317,23 @@ export function StartView(props: Props) {
         <section className="library-group">
           <h2>Rudiments</h2>
           {RUDIMENT_TIERS.map((t) => (
-            <TierGroup
+            <PatternGroup
               key={t.name}
               name={t.name}
               patterns={t.patterns}
-              open={openTiers.has(t.name)}
-              onToggle={() => setOpenTiers((cur) => {
-                const next = new Set(cur);
-                if (!next.delete(t.name)) next.add(t.name);
-                return next;
-              })}
-              selected={config.patternId}
               scores={scores}
-              onSelect={select}
-            />
+              open={props.openTiers.has(t.name)}
+              onToggle={() => props.onToggleTier(t.name)}
+            >
+              <PatternItems
+                label={t.name}
+                patterns={t.patterns}
+                selected={config.patternId}
+                scores={scores}
+                onSelect={select}
+                meta={patternMeta}
+              />
+            </PatternGroup>
           ))}
         </section>
         <PatternList
@@ -345,6 +370,7 @@ export function StartView(props: Props) {
                 </p>
               </div>
               <div className="pattern-actions">
+                <PreviewButton preview={preview} bpm={previewBpm} disabled={!selected} onError={setError} />
                 {composed && (
                   <>
                     <button onClick={() => props.onEditComposedSong(draftFromSong(composed), composed.createdAt)}>Edit</button>
@@ -387,9 +413,14 @@ export function StartView(props: Props) {
               </div>
             </div>
             {composed ? (
-              <SongParts song={composed} lookup={lookup} errors={composedBuild?.ok === false ? composedBuild.errors : []} />
+              <SongParts
+                song={composed}
+                lookup={lookup}
+                errors={composedBuild?.ok === false ? composedBuild.errors : []}
+                playingPart={preview.part}
+              />
             ) : (
-              selected && <StickingPreview pattern={selected} />
+              selected && <StickingPreview pattern={selected} step={preview.step} />
             )}
           </>
         ) : (

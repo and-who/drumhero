@@ -1,6 +1,7 @@
 // Grid editor for custom patterns. All editing logic lives in core/patternEditor; this view only holds the draft.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import type { Pattern } from '../core/model';
+import type { IAudioEngine } from '../core/contracts';
+import type { ClickGrid, Pattern } from '../core/model';
 import type { NavAction } from '../core/padNav';
 import {
   CUSTOM_ID_PREFIX,
@@ -26,9 +27,15 @@ import {
 } from '../core/patternEditor';
 import { useConfirm } from './ConfirmDialog';
 import { PAD_NAV_EVENT } from './padNav';
+import { usePatternPreview } from './patternPreview';
+import { PreviewButton } from './PreviewButton';
 
 interface Props {
   initial: Draft;
+  /** Plays the preview of the draft at `bpm`. */
+  audio: IAudioEngine;
+  bpm: number;
+  clickGrid: ClickGrid;
   onSave: (p: Pattern) => Promise<void>;
   onPractice: (p: Pattern) => Promise<void>;
   onCancel: () => void;
@@ -42,7 +49,7 @@ function strokesText(n: number): string {
   return n === 1 ? '1 stroke' : `${n} strokes`;
 }
 
-export function EditorView({ initial, onSave, onPractice, onCancel, onDirtyChange }: Props) {
+export function EditorView({ initial, audio, bpm, clickGrid, onSave, onPractice, onCancel, onDirtyChange }: Props) {
   const [draft, setDraft] = useState(initial);
   const [cursor, setCursor] = useState(0);
   const [sticking, setSticking] = useState('');
@@ -54,6 +61,9 @@ export function EditorView({ initial, onSave, onPractice, onCancel, onDirtyChang
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const perBar = draft.cells.length / draft.bars;
   const current = draft.cells[cursor] ?? null;
+  // The preview plays the draft as it is; a missing name does not keep it from playing.
+  const previewDraft = draftToPattern({ ...draft, name: draft.name.trim() || 'Preview' }, draft.id ?? 'preview');
+  const preview = usePatternPreview(audio, previewDraft.ok ? previewDraft.pattern : null, bpm, clickGrid);
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -285,6 +295,7 @@ export function EditorView({ initial, onSave, onPractice, onCancel, onDirtyChang
                   cell?.accent ? 'accent' : '',
                   beatStart ? 'beat-start' : '',
                   i === cursor ? 'cursor' : '',
+                  i === preview.step ? 'playing' : '',
                 ];
                 return (
                   <div
@@ -331,6 +342,12 @@ export function EditorView({ initial, onSave, onPractice, onCancel, onDirtyChang
           Drag (D)
         </button>
         <button onClick={() => void clear()}>Clear all</button>
+        <PreviewButton
+          preview={preview}
+          bpm={bpm}
+          disabled={!previewDraft.ok}
+          onError={(e) => setErrors([e])}
+        />
       </div>
       <p className="muted small">
         Click a cell to cycle empty → R → L. Keyboard: arrows move, R/L set a stroke, Del/Backspace clear, A accent,

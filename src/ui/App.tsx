@@ -137,6 +137,14 @@ export function App() {
     mode: 'fixed',
   });
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** Expanded pattern groups in the library and the song builder (all collapsed at start). */
+  const [openTiers, setOpenTiers] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleTier = (name: string) =>
+    setOpenTiers((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(name)) next.add(name);
+      return next;
+    });
   const [customPatterns, setCustomPatterns] = useState<Pattern[]>([]);
   const [composedSongs, setComposedSongs] = useState<ComposedSong[]>([]);
   /** Score books per difficulty profile; the active profile's is shown. */
@@ -289,7 +297,11 @@ export function App() {
           config={config}
           customPatterns={customPatterns}
           scores={scores}
+          audio={audio}
+          clickGrid={settings.clickGrid}
           onChange={setConfig}
+          openTiers={openTiers}
+          onToggleTier={toggleTier}
           onStart={(c) => startRun(c)}
           onEdit={(draft) => void views.push({ name: 'editor', draft })}
           composedSongs={composedSongs}
@@ -312,6 +324,9 @@ export function App() {
       content = (
         <EditorView
           initial={view.draft}
+          audio={audio}
+          bpm={config.bpm}
+          clickGrid={settings.clickGrid}
           onDirtyChange={setDirty}
           onSave={async (p) => {
             await storePattern(p);
@@ -333,6 +348,11 @@ export function App() {
           customPatterns={customPatterns}
           lookup={lookupPart}
           bpm={config.bpm}
+          audio={audio}
+          clickGrid={settings.clickGrid}
+          scores={scores}
+          openTiers={openTiers}
+          onToggleTier={toggleTier}
           onDirtyChange={setDirty}
           onSave={async (song) => {
             await storeComposedSong(song);

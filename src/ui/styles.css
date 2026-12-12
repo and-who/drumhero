@@ -2327,6 +2327,36 @@ input.bpm-input {
   outline-offset: 1px;
 }
 
+/* Pattern preview: the cell (sticking, editor grid) or part (songs) that sounds now. */
+.sticking-cell.playing::after,
+.grid-cell.playing::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: -7px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.song-overview li.playing,
+.part-row.playing {
+  box-shadow: var(--glow-inset);
+  border-color: var(--accent);
+}
+
+.preview-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preview-icon {
+  display: inline-flex;
+}
+
 .beat-number {
   position: absolute;
   top: -19px;
@@ -2820,6 +2850,25 @@ input.bpm-input {
 
 .palette-item:hover:not(:disabled) {
   background: var(--panel-raised);
+}
+
+/* Library rows as buttons: a click adds the pattern to the song. */
+.pattern-item.palette-pattern {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border-top: none;
+  border-right: none;
+  border-bottom: none;
+}
+
+.pattern-item.palette-pattern:hover:not(:disabled) {
+  background: var(--panel-raised);
+  border-left-color: var(--accent);
+}
+
+.pattern-item.palette-pattern:active:not(:disabled) {
+  transform: none;
 }
 
 .part-list {

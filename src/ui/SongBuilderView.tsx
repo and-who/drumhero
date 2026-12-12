@@ -15,9 +15,13 @@ import {
   type PatternLookup,
   type SongDraft,
 } from '../core/composedSong';
-import { SOLO_PART_ID, type ComposedSong, type Pattern } from '../core/model';
-import { RUDIMENTS } from '../core/rudiments';
-import { patternMeta } from './StartView';
+import type { IAudioEngine } from '../core/contracts';
+import { SOLO_PART_ID, type ClickGrid, type ComposedSong, type Pattern } from '../core/model';
+import { RUDIMENT_TIERS } from '../core/rudiments';
+import type { ScoreBook } from '../core/scores';
+import { usePatternPreview } from './patternPreview';
+import { PreviewButton } from './PreviewButton';
+import { BestChallenge, BestTier, PatternGroup, patternMeta } from './StartView';
 
 interface Props {
   initial: SongDraft;
@@ -25,8 +29,15 @@ interface Props {
   createdAt: string | null;
   customPatterns: Pattern[];
   lookup: PatternLookup;
-  /** Tempo used for the length estimate. */
+  /** Tempo used for the length estimate and the preview. */
   bpm: number;
+  audio: IAudioEngine;
+  clickGrid: ClickGrid;
+  /** Highscores for the group heads of the palette. */
+  scores: ScoreBook;
+  /** Expanded palette groups, shared with the library. */
+  openTiers: ReadonlySet<string>;
+  onToggleTier: (name: string) => void;
   onSave: (song: ComposedSong) => Promise<void>;
   onPractice: (song: ComposedSong) => Promise<void>;
   onCancel: () => void;
@@ -43,7 +54,8 @@ function durationText(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bpm, onSave, onPractice, onCancel, onDirtyChange }: Props) {
+export function SongBuilderView(props: Props) {
+  const { initial, createdAt, customPatterns, lookup, bpm, onSave, onPractice, onCancel, onDirtyChange } = props;
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -52,6 +64,7 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
   const built = buildSongPattern({ id: draft.id ?? COMPOSED_ID_PREFIX, name: draft.name, parts: draft.parts }, lookup);
   // Parts must share one time signature; the first part sets it.
   const songTimeSignature = draft.parts.map((p) => lookup(p.patternId)).find(Boolean)?.timeSignature;
+  const preview = usePatternPreview(props.audio, built.ok ? built.pattern : null, bpm, props.clickGrid);
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -91,26 +104,36 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
   const fits = (p: Pattern) =>
     !songTimeSignature || (p.timeSignature[0] === songTimeSignature[0] && p.timeSignature[1] === songTimeSignature[1]);
 
-  const palette = (title: string, patterns: Pattern[], empty: string) => (
-    <section className="library-group">
-      <h2>{title}</h2>
+  const palette = (title: string, patterns: Pattern[], empty = '') => (
+    <PatternGroup
+      key={title}
+      name={title}
+      patterns={patterns}
+      scores={props.scores}
+      open={props.openTiers.has(title)}
+      onToggle={() => props.onToggleTier(title)}
+    >
       {patterns.length === 0 && <p className="muted small">{empty}</p>}
       <ul className="pattern-list">
         {patterns.map((p) => (
           <li key={p.id}>
             <button
-              className="palette-item"
+              className="pattern-item palette-pattern"
               disabled={!fits(p)}
               title={fits(p) ? `Add "${p.name}" to the song` : `Not in ${songTimeSignature?.join('/')}`}
               onClick={() => update(addPart(draft, p.id))}
             >
               <span className="pattern-name">+ {p.name}</span>
-              <span className="pattern-meta">{patternMeta(p)}</span>
+              <span className="pattern-meta">
+                {patternMeta(p)}
+                <BestChallenge scores={props.scores} id={p.id} />
+                <BestTier scores={props.scores} id={p.id} />
+              </span>
             </button>
           </li>
         ))}
       </ul>
-    </section>
+    </PatternGroup>
   );
 
   const partActions = (i: number) => (
@@ -198,12 +221,18 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
               </li>
             </ul>
           </section>
-          {palette('Rudiments', RUDIMENTS, '')}
-          {palette('My patterns', customPatterns, 'None yet. Create patterns in the pattern editor.')}
+          <section className="library-group">
+            <h2>Patterns</h2>
+            {RUDIMENT_TIERS.map((t) => palette(t.name, t.patterns))}
+            {palette('My patterns', customPatterns, 'None yet. Create patterns in the pattern editor.')}
+          </section>
         </aside>
 
         <section className="song-parts">
-          <h2>Parts</h2>
+          <div className="library-head">
+            <h2>Parts</h2>
+            <PreviewButton preview={preview} bpm={bpm} disabled={!built.ok} onError={(e) => setErrors([e])} />
+          </div>
           {draft.parts.length === 0 ? (
             <p className="muted small">Add patterns from the list to build your song.</p>
           ) : (
@@ -211,7 +240,7 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
               {draft.parts.map((part, i) => {
                 if (isSoloPart(part)) {
                   return (
-                    <li key={i} className="part-row solo">
+                    <li key={i} className={i === preview.part ? 'part-row solo playing' : 'part-row solo'}>
                       <span className="part-index">{i + 1}</span>
                       <span className="part-info">
                         <span className="pattern-name">Solo</span>
@@ -224,7 +253,7 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
                 }
                 const p = lookup(part.patternId);
                 return (
-                  <li key={i} className={p ? 'part-row' : 'part-row missing'}>
+                  <li key={i} className={['part-row', p ? '' : 'missing', i === preview.part ? 'playing' : ''].filter(Boolean).join(' ')}>
                     <span className="part-index">{i + 1}</span>
                     <span className="part-info">
                       <span className="pattern-name">{p?.name ?? 'Missing pattern'}</span>
