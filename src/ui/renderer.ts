@@ -102,6 +102,8 @@ const SIDE_TOP = 96;
 const LANE_HIT_W = 200;
 const LANE_TOP_SCALE = 0.5;
 const LANE_GAP = 12;
+/** Notes enter this far above the top edge, so they slide in instead of popping up. */
+const LANE_ENTRY_PX = 40;
 const SIDE_MARGIN = 28;
 const SIDE_GAP = 20;
 /** Height of the combo meter (label row and bar) and of its bar. */
@@ -137,17 +139,31 @@ interface Lanes {
   x(hand: Hand, y: number): number;
   /** Size at height y relative to the hit line, for notes and marks on the lanes. */
   scale(y: number): number;
+  /** Height of a note `dt` seconds before the hit line (negative: after it). */
+  yAt(dt: number): number;
 }
 
-function laneGeometry(w: number, hitY: number): Lanes {
+/**
+ * The lanes meet at a vanishing point above the screen. A note moves toward the viewer at a constant
+ * speed, so on screen its distance to the vanishing point grows like 1 / depth: slow and close
+ * together far away, faster near the hit line. `leadTimeSec` ahead it is just above the top edge.
+ */
+function laneGeometry(w: number, hitY: number, leadTimeSec: number): Lanes {
   const hitW = Math.min(LANE_HIT_W, w / 5);
   const topW = hitW * LANE_TOP_SCALE;
-  const width = (y: number) => topW + ((hitW - topW) * Math.max(0, y)) / hitY;
+  const width = (y: number) => topW + ((hitW - topW) * y) / hitY;
+  const vanishY = (-topW * hitY) / (hitW - topW);
+  const hitDist = hitY - vanishY;
+  const entryDist = -LANE_ENTRY_PX - vanishY;
+  // Depth per second, relative to the depth of the hit line.
+  const k = (hitDist / entryDist - 1) / leadTimeSec;
   return {
     hitW,
-    w: width,
-    x: (hand, y) => (hand === 'L' ? w / 2 - LANE_GAP / 2 - width(y) : w / 2 + LANE_GAP / 2),
-    scale: (y) => width(y) / hitW,
+    w: (y) => width(Math.max(-LANE_ENTRY_PX, y)),
+    x: (hand, y) => (hand === 'L' ? w / 2 - LANE_GAP / 2 - width(Math.max(-LANE_ENTRY_PX, y)) : w / 2 + LANE_GAP / 2),
+    scale: (y) => width(Math.max(-LANE_ENTRY_PX, y)) / hitW,
+    // Past the hit line the depth approaches zero; the clamp keeps fading notes on a finite path.
+    yAt: (dt) => vanishY + hitDist / Math.max(0.2, 1 + dt * k),
   };
 }
 
@@ -254,12 +270,11 @@ function render(
   // The hit line sits on the center line of the timing meters, which take the room below it.
   const meterHalfH = Math.min(METER_HALF_H, Math.max(60, (h - 260) / 2));
   const hitY = h - meterHalfH - 40;
-  const lanes = laneGeometry(w, hitY);
+  const lanes = laneGeometry(w, hitY, leadTimeSec);
   // Outer edges of the lanes at the bottom, where they are widest.
   const outerL = lanes.x('L', h);
   const outerR = lanes.x('R', h) + lanes.w(h);
-  const pxPerSec = (hitY - 20) / leadTimeSec;
-  const yOf = (t: number) => hitY - (t - now) * pxPerSec;
+  const yOf = (t: number) => lanes.yAt(t - now);
   updateMeters(meters, f);
   const pulse = comboPulse(meters.combo, f);
 
@@ -622,7 +637,7 @@ function drawPatternMarkers(
   if (!f.patternMarkers || f.countIn) return;
   for (const m of f.patternMarkers) {
     const y = yOf(m.time);
-    if (y > hitY + 40 || y < 0) continue;
+    if (y > hitY + 40 || y < -LANE_ENTRY_PX) continue;
     ctx.save();
     ctx.globalAlpha = m.partStart ? 0.9 : 0.45;
     ctx.strokeStyle = m.partStart ? theme.text : theme.muted;
@@ -657,7 +672,7 @@ function drawTempoMarkers(
     if (n.bpm === notes[i - 1].bpm) continue;
     const t = f.timeline ? f.timeline.barStartTime(n.bar) : n.time;
     const y = yOf(t);
-    if (y > hitY || y < 0) continue;
+    if (y > hitY || y < -LANE_ENTRY_PX) continue;
     ctx.save();
     ctx.strokeStyle = theme.hitLine;
     ctx.shadowColor = theme.hitLine;
