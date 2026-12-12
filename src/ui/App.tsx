@@ -38,6 +38,7 @@ import { CalibrationView } from './CalibrationView';
 import { useConfirm } from './ConfirmDialog';
 import { EditorView } from './EditorView';
 import { GameView } from './GameView';
+import { MidiIndicator } from './MidiIndicator';
 import { usePadNavigation } from './padNav';
 import { ProfileSwitch } from './ProfileSwitch';
 import { ResultView } from './ResultView';
@@ -74,7 +75,8 @@ type View =
       /** Longest combo of the pattern before this run; null if there was none. */
       previousMaxCombo: number | null;
     }
-  | { name: 'settings'; pads?: boolean }
+  /** standalone: the pad screen was opened directly (header MIDI indicator), without a settings entry below it. */
+  | { name: 'settings'; pads?: boolean; standalone?: boolean }
   | { name: 'calibration' }
   | { name: 'editor'; draft: Draft }
   | { name: 'songBuilder'; draft: SongDraft; createdAt: string | null };
@@ -386,14 +388,15 @@ export function App() {
       break;
     case 'settings': {
       // The pad screen is an entry of its own, so leaving settings from there goes back two.
-      const steps = view.pads ? 2 : 1;
+      const steps = view.pads && !view.standalone ? 2 : 1;
       content = (
         <SettingsView
           settings={settings}
           audio={audio}
           padsOpen={!!view.pads}
           onOpenPads={() => void views.push({ name: 'settings', pads: true })}
-          onClosePads={() => void views.back()}
+          // Opened directly there is no settings entry to go back to, so this entry becomes it (the draft stays).
+          onClosePads={() => (view.standalone ? views.replace({ name: 'settings' }) : void views.back())}
           onSaved={(s) => {
             setSettings(s);
             audio.setVolumes(s.volumes);
@@ -423,6 +426,12 @@ export function App() {
     await audio.resume(); // user gesture
     audio.setVolumes(settings.volumes);
     await views.push({ name: 'calibration' });
+  };
+
+  // From the settings screen the pad screen keeps its draft, like "Test & assign pads"; from elsewhere it opens on its own.
+  const openPads = () => {
+    if (view.name !== 'settings') void views.push({ name: 'settings', pads: true, standalone: true });
+    else if (!view.pads) void views.push({ name: 'settings', pads: true });
   };
 
   const nav: Array<{ name: 'start' | 'settings' | 'calibration'; label: string; go: () => void }> = [
@@ -488,6 +497,7 @@ export function App() {
               ))}
             </select>
           </label>
+          <MidiIndicator onOpen={openPads} />
         </div>
       </header>
       <main className="app-main">

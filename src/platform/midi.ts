@@ -114,3 +114,67 @@ export async function monitorPads(inputId: string | null, onHit: (hit: PadHit) =
     onHit({ note: n.note, velocity: e.data![2], inputName: input?.name ?? input?.id ?? 'MIDI' });
   });
 }
+
+/** Whether a MIDI device is attached; 'no-access' until the browser has granted MIDI access. */
+export type MidiStatus =
+  | { kind: 'unsupported' }
+  | { kind: 'no-access' }
+  | { kind: 'disconnected' }
+  | { kind: 'connected'; names: string[] };
+
+/**
+ * Reports the MIDI status now and on every device or permission change, until the returned
+ * function is called. Never prompts: access is only requested once it is already granted
+ * (e.g. by a run or the pad screen).
+ */
+export function watchMidiStatus(onChange: (status: MidiStatus) => void): () => void {
+  if (!isMidiSupported()) {
+    onChange({ kind: 'unsupported' });
+    return () => {};
+  }
+  let stopped = false;
+  let access: MIDIAccess | null = null;
+  let permission: PermissionStatus | null = null;
+
+  const report = () => {
+    if (stopped || !access) return;
+    const names = [...access.inputs.values()].filter((i) => i.state === 'connected').map((i) => i.name ?? i.id);
+    onChange(names.length > 0 ? { kind: 'connected', names } : { kind: 'disconnected' });
+  };
+  const attach = () => {
+    if (access) return;
+    getAccess().then(
+      (a) => {
+        if (stopped) return;
+        access = a;
+        a.addEventListener('statechange', report);
+        report();
+      },
+      () => !stopped && onChange({ kind: 'no-access' }),
+    );
+  };
+  const onPermission = () => {
+    if (permission?.state === 'granted') attach();
+    else if (!access) onChange({ kind: 'no-access' });
+  };
+
+  if (navigator.permissions) {
+    navigator.permissions.query({ name: 'midi' as PermissionName }).then(
+      (p) => {
+        if (stopped) return;
+        permission = p;
+        p.addEventListener('change', onPermission);
+        onPermission();
+      },
+      attach, // permission query unsupported: access may not need a prompt at all
+    );
+  } else {
+    attach();
+  }
+
+  return () => {
+    stopped = true;
+    permission?.removeEventListener('change', onPermission);
+    access?.removeEventListener('statechange', report);
+  };
+}
