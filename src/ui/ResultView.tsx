@@ -1,4 +1,5 @@
 import type { ChallengeResult, Grade, HandTiming, RunRecord, RunTimeline, Settings, TempoSummary } from '../core/model';
+import { PROFILE_LABEL } from '../core/profiles';
 import { beatsChallenge, challengeLevelText, type ScoreEntry } from '../core/scores';
 import { betterTier, suggestBpm, tierFor } from '../core/summary';
 import type { RunConfig } from './App';
@@ -68,7 +69,7 @@ export function ResultView({ record, timeline, previousBest, previousChallengeBe
       <p className="eyebrow">Result</p>
       <h1>{patternName}</h1>
       <p className="muted">
-        {MODE_LABEL[record.mode]} · {Math.round(record.startBpm)}
+        {PROFILE_LABEL[record.profile]} · {MODE_LABEL[record.mode]} · {Math.round(record.startBpm)}
         {record.endBpm !== record.startBpm ? `→${Math.round(record.endBpm)}` : ''} BPM
       </p>
 

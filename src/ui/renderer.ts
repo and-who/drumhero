@@ -3,6 +3,7 @@
 import { comboIntensity, emptyCombo, notePhase, updateCombo, type Combo } from '../core/combo';
 import type { GameFrame } from '../core/contracts';
 import { emptyHandMeter, handMeterScore, updateHandMeter, type HandMeter } from '../core/handMeter';
+import { windowsOf } from '../core/profiles';
 import { emptyTempoTrack, timingPoint, updateTempoTrack, type TempoTrack } from '../core/tempoFit';
 import {
   DEFAULT_SETTINGS,
@@ -369,7 +370,7 @@ function render(
 
   drawStrokeMarks(ctx, f, lanes, yOf, theme);
 
-  const windows = f.windows ?? DEFAULT_SETTINGS.windows;
+  const windows = f.windows ?? windowsOf(DEFAULT_SETTINGS);
   drawHandMeter(ctx, meters.hands.L, windows, now, lanes, hitY, meterHalfH, 'L', theme);
   drawHandMeter(ctx, meters.hands.R, windows, now, lanes, hitY, meterHalfH, 'R', theme);
   const sideW = Math.min(MINIMAP_MAX_WIDTH, w - SIDE_MARGIN - outerR - METER_SPACE);

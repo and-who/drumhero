@@ -5,6 +5,7 @@ import { ANNOUNCE_BARS, Challenge, CHALLENGE_MAX_BPM, CHALLENGE_MIN_BPM, challen
 import { passHighscores, type ChallengeBests } from '../core/scores';
 import { comboDrone, comboGuideVolume, comboReverb, emptyCombo, updateCombo, type Combo } from '../core/combo';
 import { Judge } from '../core/judge';
+import { windowsOf } from '../core/profiles';
 import { hitGain } from '../core/hitGain';
 import type {
   Grade,
@@ -280,7 +281,7 @@ export class GameSession {
       clickGrid: settings.clickGrid,
     };
     this.preview = new Sequencer({ ...this.seqBase, startTime: 0 });
-    this.judge = new Judge(settings.windows, inputs.some((i) => i.handAware));
+    this.judge = new Judge(windowsOf(settings), inputs.some((i) => i.handAware));
     this.startedAt = new Date().toISOString();
     this.startSegment(0, START_DELAY_SEC);
     document.addEventListener('visibilitychange', this.handleVisibility);
@@ -392,7 +393,7 @@ export class GameSession {
         timeline: null,
         patternMarkers: [],
         patternWarnings: [],
-        windows: settings.windows,
+        windows: windowsOf(settings),
         position: null,
         paused: false,
         announcement: null,
@@ -432,7 +433,7 @@ export class GameSession {
       timeline: this.timeline(),
       patternMarkers: seq.patternMarkers(now - PAST_VISIBLE_SEC, now + leadTimeSec),
       patternWarnings: this.patternWarnings(seq, now, leadTimeSec),
-      windows: settings.windows,
+      windows: windowsOf(settings),
       position,
       paused,
       announcement: paused ? null : this.announcement(seq, now),
@@ -582,7 +583,7 @@ export class GameSession {
     const seq = this.sequencer;
     const seg = this.segment;
     const now = audio.now();
-    const missSec = settings.windows.missMs / 1000;
+    const missSec = windowsOf(settings).missMs / 1000;
 
     for (const click of seq.clicksUntil(now + LOOKAHEAD_SEC)) {
       audio.scheduleClick(click);
@@ -668,8 +669,9 @@ export class GameSession {
     const judgements = [...judge.judgements];
     const challenge = this.challenge?.result();
     const record: RunRecord = {
-      formatVersion: 2,
+      formatVersion: 3,
       id: crypto.randomUUID(),
+      profile: this.opts.settings.profile,
       patternId: pattern.id,
       mode,
       startBpm: bpm,

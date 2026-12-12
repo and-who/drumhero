@@ -14,8 +14,9 @@ import {
 import { summarize } from './summary';
 
 const run = (id: string, patternId: string, startedAt: string, accuracy: number): RunRecord => ({
-  formatVersion: 2,
+  formatVersion: 3,
   id,
+  profile: 'intermediate',
   patternId,
   mode: 'fixed',
   startBpm: 80,
@@ -132,13 +133,26 @@ describe('song challenges', () => {
 });
 
 describe('migrateRun', () => {
+  const { formatVersion: _v, profile: _p, ...legacy } = {
+    ...run('a', 'p', '2026-01-01T00:00:00Z', 50),
+    challenge: { stages: 1, maxStage: 0, maxBpm: 110 },
+  };
+
   it('drops the challenge results of v1 runs (levels played, not passed)', () => {
-    const { formatVersion: _v, ...v2 } = { ...run('a', 'p', '2026-01-01T00:00:00Z', 50), challenge: { stages: 1, maxStage: 0, maxBpm: 110 } };
-    const migrated = migrateRun({ ...v2, formatVersion: 1 });
-    expect(migrated.formatVersion).toBe(2);
+    const migrated = migrateRun({ ...legacy, formatVersion: 1 });
+    expect(migrated.formatVersion).toBe(3);
     expect(migrated.challenge).toBeUndefined();
     expect(migrated.summary.accuracy).toBe(50);
-    const current = { ...v2, formatVersion: 2 as const };
+    expect(migrated.profile).toBe('intermediate');
+  });
+
+  it('counts v2 runs for intermediate and keeps their challenge result', () => {
+    const migrated = migrateRun({ ...legacy, formatVersion: 2 });
+    expect(migrated).toMatchObject({ formatVersion: 3, profile: 'intermediate', challenge: { maxBpm: 110 } });
+  });
+
+  it('keeps current runs', () => {
+    const current: RunRecord = { ...legacy, formatVersion: 3, profile: 'expert' };
     expect(migrateRun(current)).toBe(current);
   });
 });

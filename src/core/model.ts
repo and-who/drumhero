@@ -148,10 +148,13 @@ export interface Judgement {
 }
 
 export interface TimingWindows {
-  perfectMs: number; // default 30
-  goodMs: number; // default 60
-  missMs: number; // default 100; beyond this a hit is ignored
+  perfectMs: number;
+  goodMs: number;
+  missMs: number; // beyond this a hit is ignored
 }
+
+/** Difficulty profile: sets the timing windows; highscores are kept per profile. See core/profiles.ts. */
+export type ProfileId = 'beginner' | 'intermediate' | 'expert';
 
 export type Tier = 'S' | 'A' | 'B' | 'C';
 
@@ -234,10 +237,14 @@ export interface ChallengeResult {
   patterns?: Array<{ patternId: string; maxBpm: number }>;
 }
 
-/** v2: `challenge` is the highest level passed; v1 stored the highest one played and drops it on load. */
+/**
+ * v2: `challenge` is the highest level passed; v1 stored the highest one played and drops it on load.
+ * v3: `profile`; older runs were played on intermediate.
+ */
 export interface RunRecord {
-  formatVersion: 2;
+  formatVersion: 3;
   id: string;
+  profile: ProfileId;
   patternId: string;
   mode: RunMode;
   startBpm: number;
@@ -255,9 +262,10 @@ export interface RunRecord {
 /**
  * v2: the stroke sounds per key, pad and microphone (`sounds`) are gone; the theme sets the sound.
  * v3: the song (MP3) volume `volumes.music` is gone with the song import.
+ * v4: timing windows per difficulty profile (`profile`, `profiles`); v3 `windows` become intermediate's.
  */
 export interface Settings {
-  formatVersion: 3;
+  formatVersion: 4;
   keys: { left: string; right: string }; // KeyboardEvent.code, default 'KeyF' / 'KeyJ'
   /** MIDI note numbers of the pads per hand (a pad belongs to at most one hand). See core/midiPads.ts. */
   midi: { leftNotes: number[]; rightNotes: number[]; inputId: string | null };
@@ -270,7 +278,9 @@ export interface Settings {
   volumes: { master: number; click: number; hit: number; preview: number };
   /** Metronome grid. See core/clickGrid.ts. */
   clickGrid: ClickGrid;
-  windows: TimingWindows;
+  /** Active difficulty profile. */
+  profile: ProfileId;
+  profiles: Record<ProfileId, TimingWindows>;
   leadTimeSec: number; // default 2
   /** Combo meter during runs; a high combo makes lanes and controls pulse on the beat. See core/combo.ts. */
   comboMode: boolean;
@@ -285,13 +295,18 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  formatVersion: 3,
+  formatVersion: 4,
   keys: { left: 'KeyF', right: 'KeyJ' },
   midi: { leftNotes: [], rightNotes: [], inputId: null },
   padNav: { up: [], down: [], left: [], right: [], select: [], back: [] },
   volumes: { master: 1, click: 0.7, hit: 0.6, preview: 0 },
   clickGrid: 'quarter',
-  windows: { perfectMs: 30, goodMs: 60, missMs: 100 },
+  profile: 'intermediate',
+  profiles: {
+    beginner: { perfectMs: 45, goodMs: 90, missMs: 140 },
+    intermediate: { perfectMs: 30, goodMs: 60, missMs: 100 },
+    expert: { perfectMs: 18, goodMs: 35, missMs: 70 },
+  },
   leadTimeSec: 2,
   comboMode: true,
   calibrationMs: { keyboard: 0, midi: 0 },

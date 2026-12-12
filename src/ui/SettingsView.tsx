@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { CLICK_GRIDS, CLICK_GRID_LABEL } from '../core/clickGrid';
 import { gmDrumName } from '../core/midiPads';
-import { DEFAULT_SETTINGS, type ClickGrid, type Settings } from '../core/model';
+import { DEFAULT_SETTINGS, type ClickGrid, type ProfileId, type Settings, type TimingWindows } from '../core/model';
 import { NAV_ACTIONS, NAV_LABEL, NAV_SYMBOL, isPadNavConfigured } from '../core/padNav';
+import { PROFILES, PROFILE_LABEL } from '../core/profiles';
 import type { AudioEngine } from '../platform/audio';
 import { isMidiSupported, listMidiInputs } from '../platform/midi';
 import { saveSettings } from '../platform/storage';
@@ -105,8 +106,8 @@ export function SettingsView({ settings, audio, padsOpen, onOpenPads, onClosePad
     }
   };
 
-  // Volumes are set live in the header, so keep their current values instead of the draft's.
-  const save = () => store({ ...draft, volumes: settings.volumes });
+  // Volumes and the profile are set live in the header, so keep their current values instead of the draft's.
+  const save = () => store({ ...draft, volumes: settings.volumes, profile: settings.profile });
 
   // Saves the defaults right away (also the volumes); scores, patterns and songs live elsewhere.
   const reset = async () => {
@@ -114,10 +115,12 @@ export function SettingsView({ settings, audio, padsOpen, onOpenPads, onClosePad
       'Reset all settings to their defaults? Keys, MIDI pads, navigation pads, volumes, timing and calibration are reset. Your scores, patterns and songs stay.',
       { confirmLabel: 'Reset', danger: true },
     );
-    if (ok) await store(structuredClone(DEFAULT_SETTINGS));
+    if (ok) await store({ ...structuredClone(DEFAULT_SETTINGS), profile: settings.profile });
   };
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => setDraft((d) => ({ ...d, [key]: value }));
+  const setWindow = (id: ProfileId, key: keyof TimingWindows, v: number) =>
+    setDraft((d) => ({ ...d, profiles: { ...d.profiles, [id]: { ...d.profiles[id], [key]: v } } }));
   const ramp = draft.tempo.endlessRamp;
   const inputName =
     draft.midi.inputId === null ? null : (midiInputs?.find((i) => i.id === draft.midi.inputId)?.name ?? draft.midi.inputId);
@@ -243,9 +246,15 @@ export function SettingsView({ settings, audio, padsOpen, onOpenPads, onClosePad
         </section>
         <section className="settings-section">
           <h2>Timing windows</h2>
-          <NumberField label="Perfect" unit="± ms" min={1} value={draft.windows.perfectMs} onChange={(v) => set('windows', { ...draft.windows, perfectMs: v })} />
-          <NumberField label="Good" unit="± ms" min={1} value={draft.windows.goodMs} onChange={(v) => set('windows', { ...draft.windows, goodMs: v })} />
-          <NumberField label="Miss (ignore beyond)" unit="± ms" min={1} value={draft.windows.missMs} onChange={(v) => set('windows', { ...draft.windows, missMs: v })} />
+          <p className="muted">Per difficulty profile; switch the profile in the header. Each profile keeps its own highscores.</p>
+          {PROFILES.map((id) => (
+            <div key={id} className="profile-windows">
+              <h3>{PROFILE_LABEL[id]}</h3>
+              <NumberField label="Perfect" unit="± ms" min={1} value={draft.profiles[id].perfectMs} onChange={(v) => setWindow(id, 'perfectMs', v)} />
+              <NumberField label="Good" unit="± ms" min={1} value={draft.profiles[id].goodMs} onChange={(v) => setWindow(id, 'goodMs', v)} />
+              <NumberField label="Miss (ignore beyond)" unit="± ms" min={1} value={draft.profiles[id].missMs} onChange={(v) => setWindow(id, 'missMs', v)} />
+            </div>
+          ))}
         </section>
         <section className="settings-section">
           <h2>Display</h2>

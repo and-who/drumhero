@@ -7,6 +7,7 @@ import {
   type ChallengeResult,
   type ComposedSong,
   type Pattern,
+  type ProfileId,
   type RunMode,
   type RunRecord,
   type RunTimeline,
@@ -15,7 +16,8 @@ import {
 import type { Draft } from '../core/patternEditor';
 import { RUDIMENTS } from '../core/rudiments';
 import { challengeStages } from '../core/challenge';
-import { addToScoreBook, buildScoreBook, challengeBests, challengeHighscore, highscore, type ChallengeBests, type ScoreBook } from '../core/scores';
+import { buildProfileBooks } from '../core/profiles';
+import { addToScoreBook, challengeBests, challengeHighscore, highscore, type ChallengeBests, type ScoreBook } from '../core/scores';
 import { AudioEngine } from '../platform/audio';
 import { KeyboardAdapter } from '../platform/keyboard';
 import { MidiAdapter, isMidiSupported } from '../platform/midi';
@@ -37,6 +39,7 @@ import { useConfirm } from './ConfirmDialog';
 import { EditorView } from './EditorView';
 import { GameView } from './GameView';
 import { usePadNavigation } from './padNav';
+import { ProfileSwitch } from './ProfileSwitch';
 import { ResultView } from './ResultView';
 import { SettingsView } from './SettingsView';
 import { SongBuilderView } from './SongBuilderView';
@@ -134,10 +137,12 @@ export function App() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [customPatterns, setCustomPatterns] = useState<Pattern[]>([]);
   const [composedSongs, setComposedSongs] = useState<ComposedSong[]>([]);
-  const [scores, setScores] = useState<ScoreBook>(new Map());
+  /** Score books per difficulty profile; the active profile's is shown. */
+  const [books, setBooks] = useState<Record<ProfileId, ScoreBook>>(() => buildProfileBooks([]));
   const [patternError, setPatternError] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeId>(initialTheme);
   const [volumeError, setVolumeError] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   // Latest settings for the deferred volume save (other views may save settings meanwhile).
   const settingsRef = useRef<Settings | null>(null);
   settingsRef.current = settings;
@@ -160,7 +165,7 @@ export function App() {
     // Scores are not needed to start playing, so they load on their own.
     listRuns()
       .then((runs) => {
-        if (!cancelled) setScores(buildScoreBook(runs));
+        if (!cancelled) setBooks(buildProfileBooks(runs));
       })
       .catch((err: unknown) => {
         if (!cancelled) setPatternError(`Could not load your scores (${String(err)})`);
@@ -187,6 +192,8 @@ export function App() {
   usePadNavigation(settings, audio);
 
   if (!settings) return <div className="app"><main className="app-main"><p className="muted">Loading…</p></main></div>;
+
+  const scores = books[settings.profile];
 
   /** Rudiments and custom patterns: what composed songs are built from. */
   const lookupPart = (id: string) => RUDIMENTS.find((p) => p.id === id) ?? customPatterns.find((p) => p.id === id);
@@ -217,6 +224,15 @@ export function App() {
     }, VOLUME_SAVE_DELAY_MS);
   };
 
+  /** Switches the difficulty profile (not during a run: the header is hidden there) and saves it. */
+  const changeProfile = (profile: ProfileId) => {
+    const next = { ...settings, profile };
+    setSettings(next);
+    saveSettings(next)
+      .then(() => setProfileError(null))
+      .catch((err: unknown) => setProfileError(`Profile could not be saved: ${String(err)}`));
+  };
+
   /** `replace` takes the place of the current view (editors, results), so back skips it. */
   const startRun = async (
     c: RunConfig,
@@ -240,7 +256,7 @@ export function App() {
     saveRun(record).catch((err: unknown) => setSaveError(`Run could not be saved: ${String(err)}`));
     const previousBest = highscore(scores.get(record.patternId) ?? [])?.accuracy ?? null;
     const previousChallengeBest = challengeHighscore(scores.get(record.patternId) ?? [])?.challenge ?? null;
-    setScores((book) => addToScoreBook(book, record));
+    setBooks((b) => ({ ...b, [record.profile]: addToScoreBook(b[record.profile], record) }));
     views.replace({ name: 'result', config: c, pattern, record, timeline, previousBest, previousChallengeBest });
   };
 
@@ -441,6 +457,7 @@ export function App() {
           ))}
         </nav>
         <div className="header-tools">
+          <ProfileSwitch profile={settings.profile} books={books} onChange={changeProfile} />
           <VolumeControls volumes={settings.volumes} onChange={changeVolumes} />
           <label className="theme-select">
             <span className="theme-swatch" aria-hidden />
@@ -472,6 +489,7 @@ export function App() {
       <main className="app-main">
         {loadError && <p className="error banner">{loadError}</p>}
         {volumeError && <p className="error banner">{volumeError}</p>}
+        {profileError && <p className="error banner">{profileError}</p>}
         {patternError && <p className="error banner">{patternError}</p>}
         {showBack && (
           <div className="back-bar">

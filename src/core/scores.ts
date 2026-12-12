@@ -67,11 +67,18 @@ export function addToScoreBook(book: ScoreBook, r: RunRecord): Map<string, Score
   return next;
 }
 
-/** Stored runs in the current format. v1 challenge results (highest level played, not passed) are dropped. */
-export function migrateRun(r: RunRecord | (Omit<RunRecord, 'formatVersion'> & { formatVersion: 1 })): RunRecord {
-  if (r.formatVersion === 2) return r;
+/** A run as stored before v3 (no profile). */
+type LegacyRun = Omit<RunRecord, 'formatVersion' | 'profile'> & { formatVersion: 1 | 2 };
+
+/**
+ * Stored runs in the current format. v1 challenge results (highest level played, not passed) are
+ * dropped; runs before v3 were played on intermediate.
+ */
+export function migrateRun(r: RunRecord | LegacyRun): RunRecord {
+  if (r.formatVersion === 3) return r;
+  if (r.formatVersion === 2) return { ...r, formatVersion: 3, profile: 'intermediate' };
   const { challenge: _played, ...rest } = r;
-  return { ...rest, formatVersion: 2 };
+  return { ...rest, formatVersion: 3, profile: 'intermediate' };
 }
 
 /** The runs of the pattern itself, without the entries song challenges added. */
