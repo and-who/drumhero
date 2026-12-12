@@ -5,7 +5,6 @@ import {
   type Pattern,
   type RunRecord,
   type Settings,
-  type Song,
 } from '../core/model';
 import { migrateClickGrid } from '../core/clickGrid';
 import { migrateMidiSettings } from '../core/midiPads';
@@ -16,13 +15,16 @@ const DB_NAME = 'drumhero';
 // v2: adds the `patterns` store for custom patterns.
 // v3: adds `songs` (levels generated from audio files) and `songAudio` (their audio, as Blobs).
 // v4: adds `composedSongs` (songs built from rudiments and custom patterns).
-const DB_VERSION = 4;
+// v5: drops `songs` and `songAudio` and the runs of imported songs (the song import is gone).
+const DB_VERSION = 5;
 const SETTINGS = 'settings';
 const RUNS = 'runs';
 const PATTERNS = 'patterns';
-const SONGS = 'songs';
-const SONG_AUDIO = 'songAudio';
 const COMPOSED_SONGS = 'composedSongs';
+// Imported songs (v3–v4), removed in v5.
+const OLD_SONGS = 'songs';
+const OLD_SONG_AUDIO = 'songAudio';
+const OLD_SONG_ID_PREFIX = 'song-';
 
 /** Wraps an IDBRequest in a promise. */
 function req<T>(r: IDBRequest<T>): Promise<T> {
@@ -54,9 +56,18 @@ function openDb(): Promise<IDBDatabase> {
           db.createObjectStore(RUNS, { keyPath: 'id' }).createIndex('patternId', 'patternId');
         }
         if (!db.objectStoreNames.contains(PATTERNS)) db.createObjectStore(PATTERNS, { keyPath: 'id' });
-        if (!db.objectStoreNames.contains(SONGS)) db.createObjectStore(SONGS, { keyPath: 'id' });
-        if (!db.objectStoreNames.contains(SONG_AUDIO)) db.createObjectStore(SONG_AUDIO);
         if (!db.objectStoreNames.contains(COMPOSED_SONGS)) db.createObjectStore(COMPOSED_SONGS, { keyPath: 'id' });
+        if (db.objectStoreNames.contains(OLD_SONGS)) {
+          db.deleteObjectStore(OLD_SONGS);
+          const songRuns = IDBKeyRange.bound(OLD_SONG_ID_PREFIX, `${OLD_SONG_ID_PREFIX}\uffff`);
+          r.transaction!.objectStore(RUNS).index('patternId').openCursor(songRuns).onsuccess = (e) => {
+            const cursor = (e.target as IDBRequest<IDBCursorWithValue | null>).result;
+            if (!cursor) return;
+            cursor.delete();
+            cursor.continue();
+          };
+        }
+        if (db.objectStoreNames.contains(OLD_SONG_AUDIO)) db.deleteObjectStore(OLD_SONG_AUDIO);
       };
       r.onsuccess = () => {
         const db = r.result;
@@ -98,9 +109,12 @@ export async function loadSettings(): Promise<Settings> {
     sounds: _oldSounds,
     ...settings
   } = deepMerge(DEFAULT_SETTINGS, stored) as Settings & { clickSubdivision?: unknown; sounds?: unknown };
-  // Older versions stored one pad per hand, a click subdivision flag and a sound per key and pad (v1).
+  const { music: _oldMusic, ...volumes } = settings.volumes as Settings['volumes'] & { music?: unknown };
+  // Older versions stored one pad per hand, a click subdivision flag, a sound per key and pad (v1)
+  // and a song volume (v2).
   return {
     ...settings,
+    volumes,
     formatVersion: DEFAULT_SETTINGS.formatVersion,
     clickGrid: migrateClickGrid(stored),
     midi: migrateMidiSettings(isPlainObject(stored) ? stored.midi : undefined),
@@ -179,70 +193,6 @@ export async function deletePattern(id: string): Promise<void> {
   const db = await openDb();
   const tx = db.transaction(PATTERNS, 'readwrite');
   tx.objectStore(PATTERNS).delete(id);
-  await done(tx);
-}
-
-/** Structural check of a stored song; the pattern is not run through the editor's grid rules. */
-function isValidSong(v: unknown): v is Song {
-  if (!isPlainObject(v)) return false;
-  const p = v.pattern;
-  return (
-    v.formatVersion === 1 &&
-    typeof v.id === 'string' &&
-    typeof v.name === 'string' &&
-    typeof v.bpm === 'number' &&
-    v.bpm > 0 &&
-    typeof v.firstBeatSec === 'number' &&
-    isPlainObject(p) &&
-    p.id === v.id &&
-    typeof p.lengthBeats === 'number' &&
-    p.lengthBeats > 0 &&
-    Array.isArray(p.notes) &&
-    p.notes.length > 0
-  );
-}
-
-/** All valid songs, sorted by name. Invalid stored songs are skipped and logged. */
-export async function listSongs(): Promise<Song[]> {
-  const db = await openDb();
-  const stored = await req<unknown[]>(db.transaction(SONGS).objectStore(SONGS).getAll());
-  const songs: Song[] = [];
-  for (const s of stored) {
-    if (isValidSong(s)) songs.push(s);
-    else console.warn('Skipping invalid stored song', s);
-  }
-  return songs.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** Creates or overwrites a song together with its audio. */
-export async function saveSong(song: Song, audio: Blob): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction([SONGS, SONG_AUDIO], 'readwrite');
-  tx.objectStore(SONGS).put(song);
-  tx.objectStore(SONG_AUDIO).put(audio, song.id);
-  await done(tx);
-}
-
-/** Updates a song's metadata and pattern; the stored audio is kept. */
-export async function updateSong(song: Song): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction(SONGS, 'readwrite');
-  tx.objectStore(SONGS).put(song);
-  await done(tx);
-}
-
-export async function loadSongAudio(id: string): Promise<Blob | null> {
-  const db = await openDb();
-  const blob = await req<unknown>(db.transaction(SONG_AUDIO).objectStore(SONG_AUDIO).get(id));
-  return blob instanceof Blob ? blob : null;
-}
-
-/** Deletes a song and its audio. Its runs are kept. */
-export async function deleteSong(id: string): Promise<void> {
-  const db = await openDb();
-  const tx = db.transaction([SONGS, SONG_AUDIO], 'readwrite');
-  tx.objectStore(SONGS).delete(id);
-  tx.objectStore(SONG_AUDIO).delete(id);
   await done(tx);
 }
 

@@ -18,7 +18,7 @@ Der Schwerpunkt liegt auf einer **erweiterbaren Architektur**, damit spätere Th
 
 - **Oberfläche und Animationen** sind austauschbar: Die Spiellogik (Timing, Bewertung, Pattern-Ablauf) kennt die Darstellung nicht. Die Oberfläche ist nur eine Schicht, die den Zustand anzeigt, und kann später neu gestaltet werden.
 - **Eingabearten** stecken hinter einer gemeinsamen Schnittstelle (Schlag mit Hand und Zeitstempel). Tastatur, MIDI und Mikrofon sind einzelne Adapter; neue Quellen lassen sich ergänzen.
-- **Features** wie Level, Statistik, Pattern-Editor oder MP3-Analyse bauen auf einem klaren Kern auf (Pattern-Modell, Zeitbasis, Bewertung) und werden als eigene Module ergänzt.
+- **Features** wie Level, Statistik oder Pattern-Editor bauen auf einem klaren Kern auf (Pattern-Modell, Zeitbasis, Bewertung) und werden als eigene Module ergänzt.
 - **Datenformate** (Patterns, Level, Statistik, Export) sind versioniert und unabhängig von der Oberfläche.
 
 Im Prototyp darf die Oberfläche schlicht sein. Optik, Animationen und der genaue Funktionsumfang werden später ausgebaut.
@@ -100,21 +100,9 @@ Für jedes Pattern und jedes Level bekommt der Spieler seine Statistik und Bewer
 - **Export/Import:** Alle Daten lassen sich als Datei (z. B. JSON) exportieren und wieder importieren, etwa beim Wechsel des Browsers oder Geräts oder als Backup.
 - Die Exportdatei trägt eine Formatversion, damit ältere Exporte auch mit späteren Versionen der App importierbar bleiben.
 
-## Optional: Level aus MP3 erzeugen
+## Verworfen: Level aus MP3 erzeugen
 
-Optionales Feature, nicht Teil der ersten Version.
-
-- Der Spieler lädt eine MP3 hoch.
-- Die App analysiert die Schlagzeugspur: Sie erkennt die Anschläge (Onsets) und das Tempo und erzeugt daraus ein eigenes Level.
-- Beim Spielen läuft die MP3 mit, und der Spieler versucht, dem Schlagzeug zu folgen – wie bei Guitar Hero mit einem echten Song.
-- Die Analyse läuft komplett im Browser; die MP3 verlässt das Gerät nicht.
-- Auch hier gilt das Latenz-Prinzip: Die Musik wird über die Web Audio API abgespielt und läuft auf derselben Uhr wie die Bewertung.
-
-Herausforderungen:
-
-- Schlagzeug-Anschläge in einem fertig abgemischten Song zuverlässig erkennen (andere Instrumente stören)
-- Die erkannten Schläge den Spuren zuordnen: Hände (L/R) lassen sich aus Audio nicht ablesen und müssen sinnvoll verteilt werden
-- Einfache Nachbearbeitung im Pattern-Editor, um Erkennungsfehler zu korrigieren
+Ein Import von MP3-Songs (Schlagzeug-Anschläge und Tempo per Audio-Analyse erkennen, Musik läuft beim Spielen mit) war umgesetzt und wurde am 2026-12-12 wieder entfernt: Er wird nicht gebraucht. Eigene Songs entstehen stattdessen im Song-Builder aus Rudiments und Patterns.
 
 ## Features (erste Sammlung)
 
@@ -127,7 +115,6 @@ Herausforderungen:
 - Übungsmodus: Tempo langsam steigern
 - Statistik und Bewertung pro Pattern und Level
 - Export/Import aller Daten
-- Optional: Level aus einer hochgeladenen MP3 erzeugen
 
 ## Prototyp-Spezifikation
 
@@ -149,7 +136,7 @@ Ergebnis der Klärungsrunden. Diese Entscheidungen gelten für den Prototyp.
   5. Kalibrierung
 
   Gewechselt wird über einen Zustand in React, ohne Router-Bibliothek.
-- **Nicht im Prototyp:** Pattern-Editor, Level, Statistik-Ansichten, Export/Import, MP3-Feature. Das Datenmodell ist aber bereits darauf ausgelegt.
+- **Nicht im Prototyp:** Pattern-Editor, Level, Statistik-Ansichten, Export/Import. Das Datenmodell ist aber bereits darauf ausgelegt.
 
 ### Ablauf einer Übung
 
@@ -206,4 +193,3 @@ Ergebnis der Klärungsrunden. Diese Entscheidungen gelten für den Prototyp.
 - Welches konkrete JSON-Format nutzen wir für Patterns? Das wird beim Bau des Prototyps festgelegt.
 - Was passiert beim Import, wenn schon Daten vorhanden sind: zusammenführen oder ersetzen?
 - Weitere Gamification-Elemente: Streaks, Übungsziele, Freischalten von Leveln?
-- MP3-Feature: Werden auch erzeugte Level und Song-Daten exportiert? Die MP3 selbst gehört wegen der Dateigröße und aus Urheberrechtsgründen eher nicht in den Export.

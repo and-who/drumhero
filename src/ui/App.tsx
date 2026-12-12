@@ -4,17 +4,17 @@ import type { InputAdapter } from '../core/contracts';
 import { buildSongPattern, isComposedSongId, partBars, type SongDraft } from '../core/composedSong';
 import {
   DEFAULT_SETTINGS,
+  type ChallengeResult,
   type ComposedSong,
   type Pattern,
   type RunMode,
   type RunRecord,
   type RunTimeline,
   type Settings,
-  type Song,
 } from '../core/model';
 import type { Draft } from '../core/patternEditor';
 import { RUDIMENTS } from '../core/rudiments';
-import { addToScoreBook, buildScoreBook, highscore, type ScoreBook } from '../core/scores';
+import { addToScoreBook, buildScoreBook, challengeHighscore, highscore, type ScoreBook } from '../core/scores';
 import { AudioEngine } from '../platform/audio';
 import { KeyboardAdapter } from '../platform/keyboard';
 import { MidiAdapter, isMidiSupported } from '../platform/midi';
@@ -22,32 +22,27 @@ import { TouchAdapter } from '../platform/touch';
 import {
   deleteComposedSong,
   deletePattern,
-  deleteSong,
   listComposedSongs,
   listPatterns,
   listRuns,
-  listSongs,
   loadSettings,
-  loadSongAudio,
   savePattern,
   saveComposedSong,
   saveRun,
   saveSettings,
-  saveSong,
-  updateSong,
 } from '../platform/storage';
 import { CalibrationView } from './CalibrationView';
+import { useConfirm } from './ConfirmDialog';
 import { EditorView } from './EditorView';
 import { GameView } from './GameView';
 import { usePadNavigation } from './padNav';
 import { ResultView } from './ResultView';
-import type { GameMusic } from './GameView';
 import { SettingsView } from './SettingsView';
 import { SongBuilderView } from './SongBuilderView';
-import { SongImportView, type SongSource } from './SongImportView';
 import { StartView } from './StartView';
 import { VolumeControls } from './VolumeControls';
 import { THEMES, applyTheme, initialTheme, type ThemeId } from './theme';
+import { useViewHistory } from './viewHistory';
 import './styles.css';
 
 export type InputChoice = 'keyboard' | 'midi';
@@ -63,7 +58,7 @@ const VOLUME_SAVE_DELAY_MS = 500;
 
 type View =
   | { name: 'start' }
-  | { name: 'game'; config: RunConfig; pattern: Pattern; runId: number; music?: GameMusic; bars?: number }
+  | { name: 'game'; config: RunConfig; pattern: Pattern; runId: number; bars?: number }
   | {
       name: 'result';
       config: RunConfig;
@@ -71,12 +66,12 @@ type View =
       record: RunRecord;
       timeline: RunTimeline;
       previousBest: number | null;
+      previousChallengeBest: ChallengeResult | null;
     }
-  | { name: 'settings' }
+  | { name: 'settings'; pads?: boolean }
   | { name: 'calibration' }
   | { name: 'editor'; draft: Draft }
-  | { name: 'songBuilder'; draft: SongDraft; createdAt: string | null }
-  | { name: 'songImport'; existing?: { song: Song; source: SongSource } };
+  | { name: 'songBuilder'; draft: SongDraft; createdAt: string | null };
 
 /** Creates fresh adapters per run so they reflect the current settings. Keyboard and MIDI run side by side. */
 export function createInputs(settings: Settings): InputAdapter[] {
@@ -114,7 +109,22 @@ export function App() {
 
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [view, setView] = useState<View>({ name: 'start' });
+  const confirm = useConfirm();
+  // Set by views with unsaved changes; leaving them asks first.
+  const dirtyRef = useRef(false);
+  const views = useViewHistory<View>(
+    { name: 'start' },
+    {
+      canLeave: () =>
+        !dirtyRef.current || confirm('Discard unsaved changes?', { confirmLabel: 'Discard', danger: true }),
+      // A run cannot be resumed, so back/forward never lands in one.
+      restorable: (v) => v.name !== 'game',
+    },
+  );
+  const { view } = views;
+  const setDirty = (dirty: boolean) => {
+    dirtyRef.current = dirty;
+  };
   const [config, setConfig] = useState<RunConfig>({
     patternId: RUDIMENTS[0]?.id ?? '',
     bpm: 80,
@@ -122,12 +132,9 @@ export function App() {
   });
   const [saveError, setSaveError] = useState<string | null>(null);
   const [customPatterns, setCustomPatterns] = useState<Pattern[]>([]);
-  const [songs, setSongs] = useState<Song[]>([]);
   const [composedSongs, setComposedSongs] = useState<ComposedSong[]>([]);
   const [scores, setScores] = useState<ScoreBook>(new Map());
   const [patternError, setPatternError] = useState<string | null>(null);
-  // Decoded audio of the last played song; decoding a whole song takes a moment.
-  const musicCache = useRef<{ id: string; buffer: AudioBuffer } | null>(null);
   const [theme, setTheme] = useState<ThemeId>(initialTheme);
   const [volumeError, setVolumeError] = useState<string | null>(null);
   // Latest settings for the deferred volume save (other views may save settings meanwhile).
@@ -145,10 +152,6 @@ export function App() {
       if (!cancelled) setPatternError(`Could not load your patterns (${String(err)})`);
       return [];
     });
-    const songsLoaded = listSongs().catch((err: unknown) => {
-      if (!cancelled) setPatternError(`Could not load your songs (${String(err)})`);
-      return [];
-    });
     const composedLoaded = listComposedSongs().catch((err: unknown) => {
       if (!cancelled) setPatternError(`Could not load your songs (${String(err)})`);
       return [];
@@ -161,10 +164,9 @@ export function App() {
       .catch((err: unknown) => {
         if (!cancelled) setPatternError(`Could not load your scores (${String(err)})`);
       });
-    void Promise.all([settingsLoaded, patternsLoaded, songsLoaded, composedLoaded]).then(([s, patterns, songList, composed]) => {
+    void Promise.all([settingsLoaded, patternsLoaded, composedLoaded]).then(([s, patterns, composed]) => {
       if (cancelled) return;
       setCustomPatterns(patterns);
-      setSongs(songList);
       setComposedSongs(composed);
       setSettings(s);
       audio.setVolumes(s.volumes);
@@ -196,7 +198,7 @@ export function App() {
 
   const findPattern = (id: string) => {
     const composed = composedSongs.find((s) => s.id === id);
-    return lookupPart(id) ?? songs.find((s) => s.id === id)?.pattern ?? (composed && composedPattern(composed));
+    return lookupPart(id) ?? (composed && composedPattern(composed));
   };
 
   /** Applies volumes right away (also during a run) and saves them shortly after. */
@@ -214,49 +216,29 @@ export function App() {
     }, VOLUME_SAVE_DELAY_MS);
   };
 
-  /** Decoded audio of a song, from the cache or loaded from storage. */
-  const songBuffer = async (song: Song): Promise<AudioBuffer> => {
-    if (musicCache.current?.id === song.id) return musicCache.current.buffer;
-    const blob = await loadSongAudio(song.id);
-    if (!blob) throw new Error(`The audio of "${song.name}" is missing. Import the song again.`);
-    const buffer = await audio.decode(await blob.arrayBuffer());
-    musicCache.current = { id: song.id, buffer };
-    return buffer;
-  };
-
-  const startRun = async (c: RunConfig, pattern = findPattern(c.patternId), song = songs.find((s) => s.id === c.patternId)) => {
+  /** `replace` takes the place of the current view (editors, results), so back skips it. */
+  const startRun = async (
+    c: RunConfig,
+    { pattern = findPattern(c.patternId), replace = false } = {},
+  ) => {
     if (!pattern) throw new Error('Unknown pattern');
+    const open = (v: View) => (replace ? views.replace(v) : views.push(v));
     await audio.resume(); // user gesture
     audio.setVolumes(settings.volumes);
     setSaveError(null);
-    if (song) {
-      // A song sets tempo and length; the player's BPM and mode stay as they were for patterns.
-      const music = { buffer: await songBuffer(song), firstBeatSec: song.firstBeatSec };
-      setConfig((prev) => ({ ...prev, patternId: c.patternId }));
-      const runConfig: RunConfig = { ...c, bpm: song.bpm, mode: 'fixed' };
-      setView({ name: 'game', config: runConfig, pattern: song.pattern, runId: Date.now(), music, bars: partBars(song.pattern) });
-      return;
-    }
-    setConfig(c);
+    // The mode switch on the start screen offers fixed and endless; a challenge has its own button.
+    setConfig((prev) => (c.mode === 'challenge' ? { ...c, mode: prev.mode } : c));
     // A composed song is played once from start to end in a fixed run (endless runs loop it).
     const bars = isComposedSongId(pattern.id) ? partBars(pattern) : undefined;
-    setView({ name: 'game', config: c, pattern, runId: Date.now(), bars });
-  };
-
-  /** Saves a song (with its audio if new) and selects it. */
-  const storeSong = async (song: Song, source: SongSource, buffer: AudioBuffer, isNew: boolean) => {
-    if (isNew) await saveSong(song, source.blob);
-    else await updateSong(song);
-    musicCache.current = { id: song.id, buffer };
-    setSongs((list) => [...list.filter((s) => s.id !== song.id), song].sort((a, b) => a.name.localeCompare(b.name)));
-    setConfig((c) => ({ ...c, patternId: song.id }));
+    await open({ name: 'game', config: c, pattern, runId: Date.now(), bars });
   };
 
   const handleFinish = (c: RunConfig, pattern: Pattern, record: RunRecord, timeline: RunTimeline) => {
     saveRun(record).catch((err: unknown) => setSaveError(`Run could not be saved: ${String(err)}`));
     const previousBest = highscore(scores.get(record.patternId) ?? [])?.accuracy ?? null;
+    const previousChallengeBest = challengeHighscore(scores.get(record.patternId) ?? [])?.challenge ?? null;
     setScores((book) => addToScoreBook(book, record));
-    setView({ name: 'result', config: c, pattern, record, timeline, previousBest });
+    views.replace({ name: 'result', config: c, pattern, record, timeline, previousBest, previousChallengeBest });
   };
 
   /** Saves a custom pattern and selects it as the exercise. */
@@ -287,26 +269,13 @@ export function App() {
           scores={scores}
           onChange={setConfig}
           onStart={(c) => startRun(c)}
-          onEdit={(draft) => setView({ name: 'editor', draft })}
-          songs={songs}
+          onEdit={(draft) => void views.push({ name: 'editor', draft })}
           composedSongs={composedSongs}
           lookup={lookupPart}
-          onEditComposedSong={(draft, createdAt) => setView({ name: 'songBuilder', draft, createdAt })}
+          onEditComposedSong={(draft, createdAt) => void views.push({ name: 'songBuilder', draft, createdAt })}
           onDeleteComposedSong={async (song) => {
             await deleteComposedSong(song.id); // runs of the song are kept
             setComposedSongs((list) => list.filter((s) => s.id !== song.id));
-            setConfig((c) => (c.patternId === song.id ? { ...c, patternId: RUDIMENTS[0]?.id ?? '' } : c));
-          }}
-          onImportSong={() => setView({ name: 'songImport' })}
-          onAdjustSong={async (song) => {
-            const blob = await loadSongAudio(song.id);
-            if (!blob) throw new Error(`The audio of "${song.name}" is missing. Import the song again.`);
-            setView({ name: 'songImport', existing: { song, source: { blob, fileName: song.fileName } } });
-          }}
-          onDeleteSong={async (song) => {
-            await deleteSong(song.id); // runs of the song are kept
-            if (musicCache.current?.id === song.id) musicCache.current = null;
-            setSongs((list) => list.filter((s) => s.id !== song.id));
             setConfig((c) => (c.patternId === song.id ? { ...c, patternId: RUDIMENTS[0]?.id ?? '' } : c));
           }}
           onDelete={async (p) => {
@@ -321,15 +290,16 @@ export function App() {
       content = (
         <EditorView
           initial={view.draft}
+          onDirtyChange={setDirty}
           onSave={async (p) => {
             await storePattern(p);
-            setView({ name: 'start' });
+            await views.back({ force: true });
           }}
           onPractice={async (p) => {
             await storePattern(p);
-            await startRun({ ...config, patternId: p.id }, p);
+            await startRun({ ...config, patternId: p.id }, { pattern: p, replace: true });
           }}
-          onCancel={() => setView({ name: 'start' })}
+          onCancel={() => void views.back()}
         />
       );
       break;
@@ -341,34 +311,19 @@ export function App() {
           customPatterns={customPatterns}
           lookup={lookupPart}
           bpm={config.bpm}
+          onDirtyChange={setDirty}
           onSave={async (song) => {
             await storeComposedSong(song);
-            setView({ name: 'start' });
+            await views.back({ force: true });
           }}
           onPractice={async (song) => {
             await storeComposedSong(song);
-            await startRun({ ...config, patternId: song.id }, composedPattern(song));
+            await startRun({ ...config, patternId: song.id }, { pattern: composedPattern(song), replace: true });
           }}
-          onCancel={() => setView({ name: 'start' })}
+          onCancel={() => void views.back()}
         />
       );
       break;
-    case 'songImport': {
-      const existing = view.existing;
-      content = (
-        <SongImportView
-          audio={audio}
-          existing={existing}
-          onSave={async (song, source, buffer, play) => {
-            await storeSong(song, source, buffer, !existing);
-            if (play) await startRun({ ...config, patternId: song.id }, song.pattern, song);
-            else setView({ name: 'start' });
-          }}
-          onCancel={() => setView({ name: 'start' })}
-        />
-      );
-      break;
-    }
     case 'game': {
       const { config: c, pattern } = view;
       content = (
@@ -376,14 +331,13 @@ export function App() {
           key={view.runId}
           config={c}
           pattern={pattern}
-          music={view.music}
           bars={view.bars}
           settings={settings}
           audio={audio}
           onVolumesChange={changeVolumes}
           onFinish={(r, t) => handleFinish(c, pattern, r, t)}
-          onAbort={() => setView({ name: 'start' })}
-          onRestart={() => setView({ ...view, runId: Date.now() })}
+          onAbort={() => void views.back()}
+          onRestart={() => views.replace({ ...view, runId: Date.now() })}
         />
       );
       break;
@@ -394,31 +348,37 @@ export function App() {
           record={view.record}
           timeline={view.timeline}
           previousBest={view.previousBest}
+          previousChallengeBest={view.previousChallengeBest}
           history={scores.get(view.record.patternId) ?? []}
           patternName={view.pattern.name}
-          isSong={songs.some((s) => s.id === view.pattern.id)}
           config={view.config}
           settings={settings}
           saveError={saveError}
-          onAgain={(bpm) => startRun({ ...view.config, bpm }, view.pattern)}
-          onBack={() => setView({ name: 'start' })}
+          onAgain={(bpm) => startRun({ ...view.config, bpm }, { pattern: view.pattern, replace: true })}
+          onBack={() => void views.back()}
         />
       );
       break;
-    case 'settings':
+    case 'settings': {
+      // The pad screen is an entry of its own, so leaving settings from there goes back two.
+      const steps = view.pads ? 2 : 1;
       content = (
         <SettingsView
           settings={settings}
           audio={audio}
+          padsOpen={!!view.pads}
+          onOpenPads={() => void views.push({ name: 'settings', pads: true })}
+          onClosePads={() => void views.back()}
           onSaved={(s) => {
             setSettings(s);
             audio.setVolumes(s.volumes);
-            setView({ name: 'start' });
+            void views.back({ steps, force: true });
           }}
-          onCancel={() => setView({ name: 'start' })}
+          onCancel={() => void views.back({ steps })}
         />
       );
       break;
+    }
     case 'calibration':
       content = (
         <CalibrationView
@@ -426,7 +386,7 @@ export function App() {
           audio={audio}
           initialInput="keyboard"
           onSaved={setSettings}
-          onBack={() => setView({ name: 'start' })}
+          onBack={() => void views.back()}
         />
       );
       break;
@@ -437,20 +397,21 @@ export function App() {
   const openCalibration = async () => {
     await audio.resume(); // user gesture
     audio.setVolumes(settings.volumes);
-    setView({ name: 'calibration' });
+    await views.push({ name: 'calibration' });
   };
 
-  // The editor guards unsaved changes with its own Cancel button, so navigation is locked there.
-  const navLocked = view.name === 'editor' || view.name === 'songImport' || view.name === 'songBuilder';
   const nav: Array<{ name: 'start' | 'settings' | 'calibration'; label: string; go: () => void }> = [
-    { name: 'start', label: 'Practice', go: () => setView({ name: 'start' }) },
-    { name: 'settings', label: 'Settings', go: () => setView({ name: 'settings' }) },
+    { name: 'start', label: 'Practice', go: () => void views.push({ name: 'start' }) },
+    { name: 'settings', label: 'Settings', go: () => void views.push({ name: 'settings' }) },
     { name: 'calibration', label: 'Calibration', go: () => void openCalibration() },
   ];
   const activeNav =
-    view.name === 'result' || view.name === 'editor' || view.name === 'songImport' || view.name === 'songBuilder'
+    view.name === 'result' || view.name === 'editor' || view.name === 'songBuilder'
       ? 'start'
       : view.name;
+
+  // Settings and calibration are left through the header tabs; the pad screen has its own way back.
+  const showBack = view.name !== 'start' && view.name !== 'settings' && view.name !== 'calibration';
 
   return (
     <div className="app">
@@ -466,8 +427,9 @@ export function App() {
               key={n.name}
               className={n.name === activeNav ? 'nav-item active' : 'nav-item'}
               aria-current={n.name === activeNav ? 'page' : undefined}
-              disabled={navLocked && n.name !== activeNav}
-              onClick={n.go}
+              onClick={() => {
+                if (n.name !== view.name) n.go();
+              }}
             >
               {n.label}
             </button>
@@ -506,6 +468,13 @@ export function App() {
         {loadError && <p className="error banner">{loadError}</p>}
         {volumeError && <p className="error banner">{volumeError}</p>}
         {patternError && <p className="error banner">{patternError}</p>}
+        {showBack && (
+          <div className="back-bar">
+            <button className="back-link" onClick={() => void views.back()}>
+              ← Back
+            </button>
+          </div>
+        )}
         {content}
       </main>
     </div>

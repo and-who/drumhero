@@ -5,7 +5,6 @@ type Volumes = Settings['volumes'];
 
 const CHANNELS: Array<{ key: keyof Volumes; label: string; title: string }> = [
   { key: 'master', label: 'Master', title: 'Master volume' },
-  { key: 'music', label: 'Song', title: 'Song (MP3) volume' },
   { key: 'hit', label: 'Hits', title: 'Hit sound volume (keyboard and MIDI)' },
   { key: 'click', label: 'Click', title: 'Metronome volume' },
   { key: 'preview', label: 'Preview', title: 'Preview volume: plays every note when it is due (0 = off)' },

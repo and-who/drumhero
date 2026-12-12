@@ -902,6 +902,24 @@ body {
 
 /* ---------- Building blocks ---------- */
 
+.back-bar {
+  width: 100%;
+  max-width: 1120px;
+  margin-bottom: -4px;
+}
+
+.back-link {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  padding-left: 0;
+}
+
+.back-link:hover {
+  color: var(--text);
+}
+
+
 .panel {
   width: 100%;
   max-width: 600px;
@@ -1275,6 +1293,12 @@ button.active {
   line-height: inherit;
 }
 
+.pattern-meta .best-challenge {
+  margin-left: 8px;
+  color: var(--accent);
+  font-weight: 700;
+}
+
 .session {
   padding: 36px 40px;
 }
@@ -1448,10 +1472,14 @@ input.bpm-input {
   font-weight: 600;
 }
 
-.start-button {
-  display: block;
-  width: 100%;
+.start-buttons {
+  display: flex;
+  gap: 12px;
   margin-top: 36px;
+}
+
+.start-button {
+  flex: 1;
   padding: 16px;
   font-size: 22px;
 }

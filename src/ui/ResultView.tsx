@@ -1,10 +1,10 @@
-import type { Grade, HandTiming, RunRecord, RunTimeline, Settings, TempoSummary } from '../core/model';
-import type { ScoreEntry } from '../core/scores';
+import type { ChallengeResult, Grade, HandTiming, RunRecord, RunTimeline, Settings, TempoSummary } from '../core/model';
+import { beatsChallenge, challengeLevelText, type ScoreEntry } from '../core/scores';
 import { suggestBpm } from '../core/summary';
 import type { RunConfig } from './App';
 import { ResultTempo } from './ResultTempo';
 import { ResultTimeline } from './ResultTimeline';
-import { ScoreHistory } from './ScoreHistory';
+import { MODE_LABEL, ScoreHistory } from './ScoreHistory';
 
 interface Props {
   record: RunRecord;
@@ -12,11 +12,11 @@ interface Props {
   timeline: RunTimeline;
   /** Best accuracy of this pattern before this run; null if it is the first attempt. */
   previousBest: number | null;
+  /** Best challenge level of this pattern before this run; null if there was none. */
+  previousChallengeBest: ChallengeResult | null;
   /** All attempts of this pattern, including this run. */
   history: readonly ScoreEntry[];
   patternName: string;
-  /** Songs have a fixed tempo, so there is no tempo suggestion. */
-  isSong: boolean;
   config: RunConfig;
   settings: Settings;
   saveError: string | null;
@@ -48,10 +48,10 @@ function tempoText(t: TempoSummary, bpm: number | null): string {
   return `${pctText(t.deviationPct)}${played} (${word})`;
 }
 
-export function ResultView({ record, timeline, previousBest, history, patternName, isSong, config, settings, saveError, onAgain, onBack }: Props) {
+export function ResultView({ record, timeline, previousBest, previousChallengeBest, history, patternName, config, settings, saveError, onAgain, onBack }: Props) {
   const s = record.summary;
   let suggestion: number | null = null;
-  if (record.mode === 'fixed' && !isSong) {
+  if (record.mode === 'fixed') {
     try {
       suggestion = suggestBpm(s, record.startBpm, settings);
     } catch {
@@ -64,7 +64,7 @@ export function ResultView({ record, timeline, previousBest, history, patternNam
       <p className="eyebrow">Result</p>
       <h1>{patternName}</h1>
       <p className="muted">
-        {isSong ? 'Song' : record.mode === 'fixed' ? 'Fixed' : 'Endless'} · {Math.round(record.startBpm)}
+        {MODE_LABEL[record.mode]} · {Math.round(record.startBpm)}
         {record.endBpm !== record.startBpm ? `→${Math.round(record.endBpm)}` : ''} BPM
       </p>
 
@@ -77,6 +77,14 @@ export function ResultView({ record, timeline, previousBest, history, patternNam
 
         <table className="stats">
           <tbody>
+            {record.challenge && (
+              <tr>
+                <td>Highest level</td>
+                <td>
+                  {challengeLevelText(record.challenge)}
+                </td>
+              </tr>
+            )}
             {GRADES.map(({ grade, label }) => (
               <tr key={grade}>
                 <td className={`grade-${grade}`}>{label}</td>
@@ -119,6 +127,12 @@ export function ResultView({ record, timeline, previousBest, history, patternNam
         </table>
       </div>
 
+      {record.challenge && beatsChallenge(record.challenge, previousChallengeBest) && (
+        <p className="new-highscore">
+          New challenge highscore: {challengeLevelText(record.challenge)}!
+          {previousChallengeBest ? ` Previous best: ${challengeLevelText(previousChallengeBest)}` : ''}
+        </p>
+      )}
       {previousBest !== null && s.accuracy > previousBest && (
         <p className="new-highscore">New highscore! Previous best: {previousBest.toFixed(1)} %</p>
       )}

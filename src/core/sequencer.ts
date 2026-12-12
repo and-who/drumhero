@@ -1,8 +1,19 @@
 import type { ISequencer, SequencerOptions } from './contracts';
 import { clicksPerBeat } from './clickGrid';
-import type { PatternMarker, PatternSection, ScheduledClick, ScheduledNote } from './model';
+import type { BarPlan, Pattern, PatternMarker, PatternSection, PlannedChange, ScheduledClick, ScheduledNote } from './model';
 
 const EPS = 1e-9;
+
+/** What a bar plays: the pattern, where in it the bar starts (beats) and the tempo. */
+interface BarContent {
+  pattern: Pattern;
+  offset: number;
+  bpm: number;
+  plan: BarPlan | null;
+}
+
+/** A pattern start inside a bar; `change` names the pattern if a different one starts here. */
+type BarMarker = PatternMarker & { change: string | null };
 
 /**
  * Generates one count-in bar, then the bars from `fromBar` up to `bars` (or endless).
@@ -58,39 +69,84 @@ export class Sequencer implements ISequencer {
   }
 
   patternMarkers(fromTime: number, toTime: number): PatternMarker[] {
-    const { pattern } = this.opts;
-    const len = pattern.lengthBeats;
-    const sections: PatternSection[] = pattern.sections ?? [{ at: 0, name: '', repeat: 0, repeats: 1 }];
-    const plain = !pattern.sections;
-    const last = this.opts.bars == null ? Infinity : this.opts.bars - 1;
     const out: PatternMarker[] = [];
-    for (let bar = this.fromBar; bar <= last && this.barStart(bar) <= toTime; bar++) {
-      const start = this.barStart(bar);
-      const end = this.barStart(bar + 1);
-      if (end < fromTime) continue;
-      const barFrom = bar * this.beatsPerBar;
-      const barTo = barFrom + this.beatsPerBar;
-      for (let cycle = Math.floor((barFrom + EPS) / len); cycle * len < barTo - EPS; cycle++) {
-        for (const s of sections) {
-          const beat = cycle * len + s.at;
-          if (beat < barFrom - EPS || beat >= barTo - EPS) continue;
-          const time = start + ((beat - barFrom) / this.beatsPerBar) * (end - start);
-          if (time < fromTime || time > toTime) continue;
-          const partStart = !plain && s.repeat === 0;
-          const label = plain ? null : partStart ? s.name : `${s.repeat + 1}/${s.repeats}`;
-          out.push({ time, partStart, label });
-        }
+    this.forBars(fromTime, toTime, (bar) => {
+      for (const { time, partStart, label } of this.barMarkers(bar)) {
+        if (time >= fromTime && time <= toTime) out.push({ time, partStart, label });
       }
+    });
+    return out;
+  }
+
+  changes(fromTime: number, toTime: number): PlannedChange[] {
+    const out: PlannedChange[] = [];
+    this.forBars(fromTime, toTime, (bar) => {
+      const start = this.barStart(bar);
+      // The first bar of a segment follows its count-in, not a change.
+      const fromBpm = bar > this.fromBar ? this.barBpm(bar - 1) : this.barBpm(bar);
+      const toBpm = this.barBpm(bar);
+      const found = new Map<number, PlannedChange>();
+      if (toBpm !== fromBpm) found.set(start, { time: start, pattern: null, fromBpm, toBpm });
+      for (const m of this.barMarkers(bar)) {
+        if (m.change === null || (bar === this.fromBar && m.time <= start + EPS)) continue;
+        const bpmChange = found.get(m.time);
+        found.set(m.time, { time: m.time, pattern: m.change, fromBpm: bpmChange?.fromBpm ?? toBpm, toBpm });
+      }
+      for (const c of found.values()) if (c.time >= fromTime && c.time <= toTime) out.push(c);
+    });
+    return out.sort((a, b) => a.time - b.time);
+  }
+
+  /** Calls `fn` for every bar that overlaps [fromTime, toTime], in order. */
+  private forBars(fromTime: number, toTime: number, fn: (bar: number) => void): void {
+    const last = this.opts.bars == null ? Infinity : this.opts.bars - 1;
+    for (let bar = this.fromBar; bar <= last && this.barStart(bar) <= toTime; bar++) {
+      if (this.barStart(bar + 1) >= fromTime) fn(bar);
+    }
+  }
+
+  /** Pattern starts in bar `bar`, in time order. */
+  private barMarkers(bar: number): BarMarker[] {
+    const { pattern, offset, plan } = this.content(bar);
+    const start = this.barStart(bar);
+    const end = this.barStart(bar + 1);
+    const len = pattern.lengthBeats;
+    const sections: PatternSection[] = pattern.sections ?? [{ at: 0, name: pattern.name, repeat: 0, repeats: 1 }];
+    const plain = !pattern.sections;
+    const out: BarMarker[] = [];
+    for (let cycle = Math.floor((offset + EPS) / len); cycle * len < offset + this.beatsPerBar - EPS; cycle++) {
+      sections.forEach((s, i) => {
+        const beat = cycle * len + s.at;
+        if (beat < offset - EPS || beat >= offset + this.beatsPerBar - EPS) return;
+        const time = start + ((beat - offset) / this.beatsPerBar) * (end - start);
+        // A planned stage (challenge) starts where its plan says, with its own name.
+        if (plan?.name != null && bar === plan.startBar && Math.abs(beat) < EPS) {
+          out.push({ time, partStart: true, label: plan.name, change: bar > 0 ? plan.name : null });
+          return;
+        }
+        const partStart = !plain && s.repeat === 0;
+        const label = plain ? null : partStart ? s.name : `${s.repeat + 1}/${s.repeats}`;
+        // The run's start is no change, and neither is a looping song that starts over with the part it ended with.
+        const prev = sections[(i - 1 + sections.length) % sections.length];
+        const change = partStart && beat > EPS && prev.name !== s.name ? s.name : null;
+        out.push({ time, partStart, label, change });
+      });
     }
     return out;
   }
 
-  /** Tempo of bar `bar`; the count-in (before fromBar) takes the tempo of the first bar played. */
-  private barBpm(bar: number): number {
-    const { bpm, ramp, bars } = this.opts;
+  /** What bar `bar` plays; the count-in (before fromBar) takes the content of the first bar played. */
+  private content(bar: number): BarContent {
     const b = Math.max(bar, this.fromBar);
-    if (bars != null || !ramp || ramp.everyBars <= 0) return bpm;
-    return bpm + Math.floor(b / ramp.everyBars) * ramp.stepBpm;
+    const plan = this.opts.plan?.(b) ?? null;
+    if (plan) return { pattern: plan.pattern, offset: (b - plan.startBar) * this.beatsPerBar, bpm: plan.bpm, plan };
+    const { pattern, bpm, ramp, bars } = this.opts;
+    const ramped = bars != null || !ramp || ramp.everyBars <= 0 ? bpm : bpm + Math.floor(b / ramp.everyBars) * ramp.stepBpm;
+    return { pattern, offset: b * this.beatsPerBar, bpm: ramped, plan: null };
+  }
+
+  private barBpm(bar: number): number {
+    return this.content(bar).bpm;
   }
 
   /** Start time of bar `bar` (fromBar - 1 = count-in), extending the cache as needed. */
@@ -111,15 +167,14 @@ export class Sequencer implements ISequencer {
   }
 
   private generateBar(bar: number): void {
-    const { pattern, clickGrid, clicks = 'all' } = this.opts;
+    const { clickGrid } = this.opts;
+    const { pattern, offset, bpm } = this.content(bar);
     const start = this.barStart(bar);
-    const bpm = this.barBpm(bar);
     const beat = 60 / bpm;
     const countIn = bar < this.fromBar;
 
     const sub = clicksPerBeat(clickGrid, pattern);
-    const beats = countIn || clicks === 'all' ? this.beatsPerBar : 0;
-    for (let b = 0; b < beats; b++) {
+    for (let b = 0; b < this.beatsPerBar; b++) {
       for (let s = 0; s < sub && b + s / sub < this.beatsPerBar - EPS; s++) {
         const kind = s > 0 ? 'subdivision' : b === 0 ? 'downbeat' : 'beat';
         this.pendingClicks.push({ time: start + (b + s / sub) * beat, kind, countIn });
@@ -130,7 +185,7 @@ export class Sequencer implements ISequencer {
     // The pattern runs continuously across bars: a pattern shorter than a bar repeats within it,
     // a multi-bar pattern continues where the previous bar left off.
     const len = pattern.lengthBeats;
-    const barFrom = bar * this.beatsPerBar;
+    const barFrom = offset;
     const notes: ScheduledNote[] = [];
     for (let cycle = Math.floor((barFrom + EPS) / len); cycle * len < barFrom + this.beatsPerBar - EPS; cycle++) {
       for (const n of pattern.notes) {

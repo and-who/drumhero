@@ -1,0 +1,131 @@
+// Challenge mode: the run moves on to the next pattern (stage) and then to a higher tempo while the
+// player holds a good accuracy; otherwise it stays on the level. Bars are planned one by one
+// while playing; a planned bar never changes. Pure TypeScript: no React, no browser APIs.
+import type { BarPlan, ChallengeResult, ChallengeSettings, Pattern } from './model';
+import { beatsPerBar } from './patternEditor';
+
+export const CHALLENGE_MIN_BPM = 20;
+export const CHALLENGE_MAX_BPM = 300;
+/** A level change starts at least this many bars after the bar that decided it, so it can be announced. */
+export const ANNOUNCE_BARS = 2;
+
+const EPS = 1e-6;
+
+/**
+ * The stages of a challenge: one per part of a composed song (in song order, repeats left out),
+ * otherwise the pattern itself.
+ */
+export function challengeStages(pattern: Pattern): Pattern[] {
+  const sections = pattern.sections;
+  if (!sections) return [pattern];
+  const stages: Pattern[] = [];
+  sections.forEach((s, i) => {
+    if (s.repeat !== 0) return;
+    const end = sections[i + 1]?.at ?? pattern.lengthBeats;
+    stages.push({
+      formatVersion: 1,
+      id: `${pattern.id}#${stages.length}`,
+      name: s.name,
+      timeSignature: pattern.timeSignature,
+      lengthBeats: end - s.at,
+      subdivision: pattern.subdivision,
+      notes: pattern.notes.filter((n) => n.at >= s.at - EPS && n.at < end - EPS).map((n) => ({ ...n, at: n.at - s.at })),
+    });
+  });
+  return stages;
+}
+
+/** Bars of one pattern cycle; 1 for patterns that do not fill whole bars (they may change at any bar). */
+function cycleBars(pattern: Pattern): number {
+  const bars = pattern.lengthBeats / beatsPerBar(pattern.timeSignature);
+  return Math.abs(bars - Math.round(bars)) < EPS && bars >= 1 ? Math.round(bars) : 1;
+}
+
+const clampBpm = (bpm: number) => Math.max(CHALLENGE_MIN_BPM, Math.min(CHALLENGE_MAX_BPM, bpm));
+
+interface Level {
+  stage: number;
+  bpm: number;
+}
+
+export class Challenge {
+  private readonly stages: readonly Pattern[];
+  private readonly startBpm: number;
+  private readonly settings: ChallengeSettings;
+  private readonly bars: BarPlan[] = [];
+  /** Accuracies of the bars played on the current level since it started (rests left out). */
+  private window: number[] = [];
+  /** Level decided but not planned yet, and the first bar it may start at. */
+  private next: (Level & { from: number }) | null = null;
+  private best: Level | null = null;
+
+  constructor(stages: readonly Pattern[], startBpm: number, settings: ChallengeSettings) {
+    if (stages.length === 0) throw new Error('A challenge needs at least one stage');
+    this.stages = stages;
+    this.startBpm = clampBpm(startBpm);
+    this.settings = settings;
+  }
+
+  /** What bar `bar` plays; plans every bar up to it. */
+  plan(bar: number): BarPlan {
+    const b = Math.max(0, Math.floor(bar));
+    while (this.bars.length <= b) this.bars.push(this.planNext(this.bars.length));
+    return this.bars[b];
+  }
+
+  get plannedBars(): number {
+    return this.bars.length;
+  }
+
+  /** Reports a bar played to its end, in playing order; accuracy null = the bar had no notes. */
+  barPlayed(bar: number, accuracy: number | null): void {
+    const played = this.bars[bar];
+    if (!played) return;
+    const best = this.best;
+    if (!best || played.bpm > best.bpm || (played.bpm === best.bpm && played.stage > best.stage)) {
+      this.best = { stage: played.stage, bpm: played.bpm };
+    }
+    // A decided change is announced first; bars of an older level (e.g. replayed after a jump) don't count.
+    const current = this.bars[this.bars.length - 1];
+    if (this.next || accuracy === null || played.stage !== current.stage || played.bpm !== current.bpm) return;
+
+    const { holdBars, upAccuracy } = this.settings;
+    this.window = [...this.window, accuracy].slice(-Math.max(1, holdBars));
+    if (this.window.length < holdBars) return;
+    const mean = this.window.reduce((a, b) => a + b, 0) / this.window.length;
+    const level = mean >= upAccuracy ? this.levelUp(current) : null;
+    if (!level) return;
+    this.next = { ...level, from: bar + 1 + ANNOUNCE_BARS };
+    this.window = [];
+  }
+
+  /** Highest level played so far (by tempo, then stage); null before the first bar ended. */
+  result(): ChallengeResult | null {
+    return this.best && { stages: this.stages.length, maxStage: this.best.stage, maxBpm: this.best.bpm };
+  }
+
+  private planNext(bar: number): BarPlan {
+    const prev = this.bars[bar - 1];
+    if (!prev) return this.barPlan({ stage: 0, bpm: this.startBpm }, 0);
+    const next = this.next;
+    // Changes wait for the end of a pattern cycle (a two-bar pattern is played to its end).
+    if (next && bar >= next.from && (bar - prev.startBar) % cycleBars(prev.pattern) === 0) {
+      this.next = null;
+      return this.barPlan(next, next.stage === prev.stage ? prev.startBar : bar);
+    }
+    return prev;
+  }
+
+  private barPlan(level: Level, startBar: number): BarPlan {
+    const pattern = this.stages[level.stage];
+    return { pattern, stage: level.stage, bpm: level.bpm, startBar, name: this.stages.length > 1 ? pattern.name : null };
+  }
+
+  /** Next stage at the same tempo; after the last stage the first one, faster. Null at the top. */
+  private levelUp(cur: Level): Level | null {
+    if (cur.stage < this.stages.length - 1) return { stage: cur.stage + 1, bpm: cur.bpm };
+    if (cur.bpm >= CHALLENGE_MAX_BPM) return null;
+    return { stage: 0, bpm: clampBpm(cur.bpm + this.settings.stepBpm) };
+  }
+
+}

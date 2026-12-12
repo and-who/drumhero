@@ -13,6 +13,10 @@ interface Props {
   settings: Settings;
   /** Plays the stroke sound while testing MIDI pads. */
   audio: AudioEngine;
+  /** The MIDI pad screen; App keeps it as a history entry of its own. */
+  padsOpen: boolean;
+  onOpenPads: () => void;
+  onClosePads: () => void;
   onSaved: (s: Settings) => void;
   onCancel: () => void;
 }
@@ -53,10 +57,9 @@ function NumberField(props: {
   );
 }
 
-export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
+export function SettingsView({ settings, audio, padsOpen, onOpenPads, onClosePads, onSaved, onCancel }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [capturing, setCapturing] = useState<'left' | 'right' | null>(null);
-  const [padsOpen, setPadsOpen] = useState(false);
   const [midiInputs, setMidiInputs] = useState<Array<{ id: string; name: string }> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -142,7 +145,7 @@ export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
           inputName={inputName}
           onChange={(midi) => setDraft((d) => ({ ...d, midi }))}
           onPadNavChange={(padNav) => setDraft((d) => ({ ...d, padNav }))}
-          onBack={() => setPadsOpen(false)}
+          onBack={onClosePads}
         />
         {actions}
       </div>
@@ -216,7 +219,7 @@ export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
                 )}
               </div>
               <div className="buttons">
-                <button onClick={() => setPadsOpen(true)}>Test &amp; assign pads</button>
+                <button onClick={onOpenPads}>Test &amp; assign pads</button>
               </div>
             </>
           )}
@@ -270,6 +273,13 @@ export function SettingsView({ settings, audio, onSaved, onCancel }: Props) {
               <NumberField label="Every" unit="bars" min={1} value={ramp.everyBars} onChange={(v) => set('tempo', { ...draft.tempo, endlessRamp: { ...ramp, everyBars: v } })} />
             </>
           )}
+        </section>
+        <section className="settings-section">
+          <h2>Challenge</h2>
+          <p className="muted">The Challenge button moves on to the next part (songs) and then to a faster tempo while you hold your accuracy. Otherwise it stays on the level.</p>
+          <NumberField label="Level up from" unit="%" min={0} max={100} value={draft.challenge.upAccuracy} onChange={(v) => set('challenge', { ...draft.challenge, upAccuracy: v })} />
+          <NumberField label="Measured over" unit="bars" min={1} value={draft.challenge.holdBars} onChange={(v) => set('challenge', { ...draft.challenge, holdBars: v })} />
+          <NumberField label="Tempo step" unit="BPM" min={1} value={draft.challenge.stepBpm} onChange={(v) => set('challenge', { ...draft.challenge, stepBpm: v })} />
         </section>
         <section className="settings-section">
           <h2>Calibration</h2>

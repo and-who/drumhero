@@ -1,6 +1,7 @@
 // Game session glue: wires Sequencer, Judge, AudioEngine and the input adapters together.
 // Plain TypeScript, no React. The renderer pulls snapshots via getFrame().
 import type { GameFrame, IAudioEngine, InputAdapter, RawHit, SequencerOptions } from '../core/contracts';
+import { ANNOUNCE_BARS, Challenge, challengeStages } from '../core/challenge';
 import { comboDrone, comboReverb, emptyCombo, updateCombo, type Combo } from '../core/combo';
 import { Judge } from '../core/judge';
 import type {
@@ -11,6 +12,7 @@ import type {
   Judgement,
   Pattern,
   PatternMarker,
+  PlannedChange,
   RunMode,
   RunRecord,
   RunTimeline,
@@ -19,7 +21,7 @@ import type {
   TimingWindows,
 } from '../core/model';
 import { Sequencer } from '../core/sequencer';
-import { summarize } from '../core/summary';
+import { summarize, weightedAccuracy } from '../core/summary';
 
 const SCHEDULER_INTERVAL_MS = 25;
 const LOOKAHEAD_SEC = 0.15;
@@ -35,6 +37,8 @@ const PAST_VISIBLE_SEC = 0.5;
 const STROKE_VISIBLE_SEC = 1;
 /** Endless runs: bars of the timeline generated ahead of the current bar (for the minimap). */
 const TIMELINE_AHEAD_BARS = 24;
+/** How long an announcement stays after its change (it fades out). */
+const ANNOUNCE_FADE_SEC = 0.4;
 
 /** A stroke as played, for visual feedback. Every stroke counts, matched to a note or not. */
 export interface Stroke {
@@ -63,11 +67,20 @@ export interface Timeline {
   barStartTime(bar: number): number;
 }
 
+/** A coming change of pattern or tempo, for the announcement text that swells until it happens. */
+export interface Announcement {
+  change: PlannedChange;
+  /** Clock time where the announcement starts: ANNOUNCE_BARS bars before, at most since the previous change. */
+  start: number;
+  /** Beat length before the change (s), for blinking on the beat. */
+  beatSec: number;
+}
+
 /** GameFrame plus extras the renderer can use (not part of the frozen contract). */
 export interface SessionFrame extends GameFrame {
   /** Clock time where the first non-count-in bar starts. */
   firstBarTime: number;
-  /** Clock time where the count-in bar starts (later than the run start if a song has an intro). */
+  /** Clock time where the count-in bar starts. */
   countInTime: number;
   /** Strokes of the last STROKE_VISIBLE_SEC, oldest first. */
   strokes: readonly Stroke[];
@@ -79,6 +92,9 @@ export interface SessionFrame extends GameFrame {
   /** Where the run is: bar and fraction of it played (0 during a count-in); null before the start. */
   position: { bar: number; frac: number } | null;
   paused: boolean;
+  announcement: Announcement | null;
+  /** True in a challenge run (the announcement says whether the level goes up or down). */
+  challenge: boolean;
 }
 
 export interface GameSessionOptions {
@@ -89,14 +105,9 @@ export interface GameSessionOptions {
   audio: IAudioEngine;
   /** Bars of a fixed run; default 8. */
   bars?: number;
-  /**
-   * Song levels: the music plays along so that its time `firstBeatSec` falls on the first bar.
-   * The metronome then only clicks the count-in.
-   */
-  music?: { buffer: AudioBuffer; firstBeatSec: number };
   /** All active inputs; hits from every adapter count. */
   inputs: InputAdapter[];
-  /** Called when a run ends and should be saved (fixed run completed, endless run stopped). */
+  /** Called when a run ends and should be saved (fixed run completed, endless or challenge run stopped). */
   onFinish: (record: RunRecord, timeline: RunTimeline) => void;
   /** Called when a run ends without a result (fixed run stopped, or nothing was played). */
   onAbort: () => void;
@@ -175,6 +186,10 @@ export class GameSession {
   private readonly timelineIndex = new Map<number, number>();
   private readonly timelineJudged = new Map<number, Judgement>();
   private pausedAt: { bar: number; frac: number } | null = null;
+  /** Challenge runs: plans the bars while playing. */
+  private challenge: Challenge | null = null;
+  /** Challenge runs: next bar of the current segment to report once it is played. */
+  private reportBar = 0;
   private state: 'idle' | 'starting' | 'running' | 'paused' | 'done' = 'idle';
 
   constructor(opts: GameSessionOptions) {
@@ -215,26 +230,24 @@ export class GameSession {
     }
 
     audio.setVolumes(settings.volumes);
-    const { music } = this.opts;
-    // A song intro longer than the count-in bar delays the count-in, so the music starts from 0.
-    const countInSec = ((pattern.timeSignature[0] * 4) / pattern.timeSignature[1]) * (60 / bpm);
-    const introSec = music ? Math.max(0, music.firstBeatSec - countInSec) : 0;
+    const challenge = mode === 'challenge' ? new Challenge(challengeStages(pattern), bpm, settings.challenge) : null;
+    this.challenge = challenge;
     this.seqBase = {
       pattern,
       bpm,
       bars: mode === 'fixed' ? (this.opts.bars ?? FIXED_BARS) : null,
       ramp: mode === 'endless' ? settings.tempo.endlessRamp : null,
+      ...(challenge ? { plan: (bar: number) => challenge.plan(bar) } : {}),
       clickGrid: settings.clickGrid,
-      clicks: music ? 'countIn' : 'all',
     };
     this.preview = new Sequencer({ ...this.seqBase, startTime: 0 });
     this.judge = new Judge(settings.windows, inputs.some((i) => i.handAware));
     this.startedAt = new Date().toISOString();
-    this.startSegment(0, START_DELAY_SEC + introSec);
+    this.startSegment(0, START_DELAY_SEC);
     document.addEventListener('visibilitychange', this.handleVisibility);
   }
 
-  /** Esc / user stop: endless runs are finished and saved, fixed runs are aborted. */
+  /** Esc / user stop: endless and challenge runs are finished and saved, fixed runs are aborted. */
   stop(): void {
     if (this.state === 'done' || this.state === 'idle') return;
     if (this.state === 'starting') {
@@ -242,8 +255,8 @@ export class GameSession {
       this.opts.onAbort();
       return;
     }
-    if (this.opts.mode === 'endless') this.finish();
-    else this.abort();
+    if (this.opts.mode === 'fixed') this.abort();
+    else this.finish();
   }
 
   /** Stops playing where the run is. Notes that are not judged yet are dropped, not missed. */
@@ -320,6 +333,8 @@ export class GameSession {
         windows: settings.windows,
         position: null,
         paused: false,
+        announcement: null,
+        challenge: this.challenge !== null,
       };
     }
 
@@ -353,7 +368,23 @@ export class GameSession {
       windows: settings.windows,
       position,
       paused,
+      announcement: paused ? null : this.announcement(seq, now),
+      challenge: this.challenge !== null,
     };
+  }
+
+  /** The change to announce at `now`: the next one, or the last one while it fades out. */
+  private announcement(seq: Sequencer, now: number): Announcement | null {
+    const { pattern } = this.opts;
+    const beatsPerBar = (pattern.timeSignature[0] * 4) / pattern.timeSignature[1];
+    const span = (bpm: number) => (ANNOUNCE_BARS * beatsPerBar * 60) / bpm;
+    const reach = span(seq.bpmAt(now));
+    const changes = seq.changes(now - reach - ANNOUNCE_FADE_SEC, now + reach + 0.05);
+    const i = changes.findIndex((c) => c.time > now - ANNOUNCE_FADE_SEC);
+    if (i < 0) return null;
+    const change = changes[i];
+    const start = Math.max(change.time - span(change.fromBpm), changes[i - 1]?.time ?? -Infinity, seq.firstBarTime);
+    return now < start ? null : { change, start, beatSec: 60 / change.fromBpm };
   }
 
   /** Bar and fraction of it at clock time `now`; during a count-in the bar about to start. */
@@ -390,7 +421,9 @@ export class GameSession {
     const preview = this.preview;
     if (!preview) return;
     const fixedBars = this.opts.mode === 'fixed' ? (this.opts.bars ?? FIXED_BARS) : null;
-    const target = fixedBars ?? bar + TIMELINE_AHEAD_BARS;
+    // A challenge decides its bars while playing, so the timeline only shows the planned ones.
+    const ahead = bar + TIMELINE_AHEAD_BARS;
+    const target = fixedBars ?? (this.challenge ? Math.min(ahead, this.challenge.plannedBars) : ahead);
     if (target <= this.timelineBars) return;
     for (const n of preview.notesUntil(preview.barStartTime(target))) this.timelineNotes.push(n);
     this.timelineBars = target;
@@ -398,7 +431,7 @@ export class GameSession {
 
   /** Places a new segment on the clock: a count-in `delaySec` from now, then bar `fromBar` onward. */
   private startSegment(fromBar: number, delaySec: number): void {
-    const { audio, music } = this.opts;
+    const { audio } = this.opts;
     const base = this.seqBase;
     const preview = this.preview;
     if (!base || !preview) return;
@@ -407,11 +440,7 @@ export class GameSession {
     this.extendTimeline(fromBar);
     this.segment = { fromBar, firstIndex: this.nextIndex, timelineFirst: firstNoteOfBar(this.timelineNotes, fromBar) };
     this.countInTime = startTime;
-    if (music) {
-      // Songs have a fixed tempo, so the music position of a bar follows from the straight run.
-      const barSec = preview.barStartTime(fromBar) - preview.barStartTime(0);
-      audio.playMusic(music.buffer, this.sequencer.firstBarTime - barSec - music.firstBeatSec);
-    }
+    this.reportBar = fromBar;
     this.state = 'running';
     if (this.timer !== null) clearInterval(this.timer);
     this.tick();
@@ -472,7 +501,7 @@ export class GameSession {
     const newNotes = seq.notesUntil(now + settings.leadTimeSec + missSec);
     if (newNotes.length > 0) {
       this.judge.addNotes(newNotes);
-      if (this.opts.mode === 'endless') this.extendTimeline(newNotes[newNotes.length - 1].bar);
+      if (this.opts.mode !== 'fixed') this.extendTimeline(newNotes[newNotes.length - 1].bar);
       for (const n of newNotes) {
         this.notes.push(n);
         this.timelineIndex.set(n.index, seg.timelineFirst + (n.index - seg.firstIndex));
@@ -482,11 +511,29 @@ export class GameSession {
     }
 
     for (const j of this.judge.advance(now)) this.record(j);
+    if (this.challenge) this.reportBars(now - missSec);
     // Only while running: pausing or stopping cancels the scheduled sounds, which fades the drone out.
     if (this.combo) audio.setDrone(comboDrone(this.combo));
 
     if (this.opts.mode === 'fixed' && now > seq.endTime + missSec) this.finish();
   };
+
+  /** Challenge: reports the bars of this segment that are judged completely by clock time `t`. */
+  private reportBars(t: number): void {
+    const seq = this.sequencer;
+    const seg = this.segment;
+    const challenge = this.challenge;
+    if (!seq || !seg || !challenge) return;
+    while (seq.barStartTime(this.reportBar + 1) <= t) {
+      const bar = this.reportBar++;
+      const notes: ScheduledNote[] = [];
+      for (let i = this.notes.length - 1; i >= 0 && this.notes[i].index >= seg.firstIndex; i--) {
+        if (this.notes[i].bar === bar) notes.push(this.notes[i]);
+      }
+      const judgements = notes.flatMap((n) => this.judged.get(n.index) ?? []);
+      challenge.barPlayed(bar, notes.length > 0 ? weightedAccuracy(judgements, notes.length) : null);
+    }
+  }
 
   private isDone(): boolean {
     return this.state === 'done';
@@ -521,6 +568,7 @@ export class GameSession {
       return;
     }
     const judgements = [...judge.judgements];
+    const challenge = this.challenge?.result();
     const record: RunRecord = {
       formatVersion: 1,
       id: crypto.randomUUID(),
@@ -533,6 +581,7 @@ export class GameSession {
       hits: [...judge.hits],
       judgements,
       summary: summarize(judgements, notes),
+      ...(challenge ? { challenge } : {}),
     };
     // The result timeline shows the run played straight through: each note at its place in the
     // timeline, so a bar played several times shows every play on top of each other.

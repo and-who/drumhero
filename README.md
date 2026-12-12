@@ -16,9 +16,11 @@ Dann die angezeigte `http://localhost:…`-Adresse in Chrome oder Edge öffnen. 
 ## Spielen
 
 - **Tastatur:** `F` = linke Hand, `J` = rechte Hand (in den Einstellungen änderbar), `Esc` bricht ab.
-- **MIDI:** In den Einstellungen per Lernmodus linkes und rechtes Pad zuweisen. Der Schlag-Sound kommt vom Theme (oben rechts), jedes Theme klingt anders.
+- **MIDI:** In den Einstellungen per Lernmodus linkes und rechtes Pad zuweisen. Der Schlag-Sound kommt vom Theme (oben rechts), jedes Theme klingt anders. Jeder Schlag ist leicht zufällig verstimmt, damit schnelle Wirbel nicht mechanisch klingen.
 - **Touch:** Auf Smartphone und Tablet erscheinen im Spiel zwei Tippflächen im unteren Bildschirmbereich, links für die linke, rechts für die rechte Hand. Querformat ist bequemer.
 - Vor dem ersten Spielen einmal **Calibration** durchlaufen, damit die Eingabelatenz ausgeglichen wird.
+- **Challenge:** Der Button neben „Start“ startet eine Endlosschleife, die mitwächst. Hält man die Accuracy (Standard: ab 90 % über 4 Takte), kommt bei Songs der nächste Part, nach dem letzten Part (oder bei einem einzelnen Pattern direkt) steigt das Tempo um 5 BPM. Hält man sie nicht, bleibt man auf dem Level. Das höchste erreichte Tempo ist der Challenge-Highscore (in der Library als „▲125“). Schwelle, Dauer und Schrittweite stehen in den Einstellungen.
+- Jeder Wechsel von Pattern oder Tempo wird zwei Takte vorher angekündigt: Der Text über den Lanes wird bis zum Wechsel größer und blinkt im Takt immer schneller.
 
 ## Weitere Befehle
 

@@ -11,10 +11,11 @@ import type {
   InputKind,
   Judgement,
   Pattern,
+  BarPlan,
   PatternMarker,
+  PlannedChange,
   RunRecord,
   RunSummary,
-  Song,
   ScheduledClick,
   ScheduledNote,
   Settings,
@@ -41,9 +42,12 @@ export interface SequencerOptions {
   firstIndex?: number;
   /** Endless mode only: tempo increases by stepBpm every `everyBars` bars. */
   ramp?: TempoRamp | null;
+  /**
+   * Challenge: pattern and tempo per bar, decided while playing (overrides pattern, bpm and ramp;
+   * `pattern` still sets the time signature). Called in bar order; a bar's plan must never change.
+   */
+  plan?: (bar: number) => BarPlan;
   clickGrid: ClickGrid;
-  /** 'countIn' clicks only during the count-in bar (songs bring their own beat). Default 'all'. */
-  clicks?: 'all' | 'countIn';
 }
 
 /**
@@ -65,6 +69,8 @@ export interface ISequencer {
   barStartTime(bar: number): number;
   /** Pattern starts with fromTime <= time <= toTime, in time order (none in the count-in). */
   patternMarkers(fromTime: number, toTime: number): PatternMarker[];
+  /** Pattern and tempo changes with fromTime <= time <= toTime, in time order (the run's start is none). */
+  changes(fromTime: number, toTime: number): PlannedChange[];
 }
 
 /**
@@ -93,7 +99,6 @@ export interface IJudge {
 // suggestBpm(summary, bpm, settings): number | null                     – in src/core/summary.ts
 // RUDIMENTS: Pattern[]                                                    – in src/core/rudiments.ts
 // Draft editing, draftToPattern, validatePattern                          – in src/core/patternEditor.ts
-// onsetEnvelope, analyzeEnvelope (audio → song pattern)                   – in src/core/songAnalysis.ts
 // SongDraft editing, buildSongPattern (composed song → pattern)          – in src/core/composedSong.ts
 export type Summarize = (judgements: readonly Judgement[], notes: readonly ScheduledNote[]) => RunSummary;
 export type { TimingWindows };
@@ -148,14 +153,7 @@ export interface IAudioEngine {
   schedulePreview(note: ScheduledNote): void;
   /** Applies immediately, also to sounds that are already playing (e.g. during a run). */
   setVolumes(v: Settings['volumes']): void;
-  /** Decodes an encoded audio file (e.g. MP3). */
-  decode(data: ArrayBuffer): Promise<AudioBuffer>;
-  /**
-   * Plays `buffer` so that its time 0 falls on clock time `when`. If `when` has already passed,
-   * playback starts right away at the matching position in the buffer.
-   */
-  playMusic(buffer: AudioBuffer, when: number): void;
-  /** Cancels all scheduled, not yet played clicks and previews and stops the music. */
+  /** Cancels all scheduled, not yet played clicks and previews. */
   cancelScheduled(): void;
 }
 
@@ -168,11 +166,6 @@ export interface IAudioEngine {
  *   listPatterns(): Promise<Pattern[]>   (custom patterns; invalid ones are skipped)
  *   savePattern(p: Pattern): Promise<void>
  *   deletePattern(id: string): Promise<void>   (keeps the pattern's runs)
- *   listSongs(): Promise<Song[]>   (invalid ones are skipped)
- *   saveSong(s: Song, audio: Blob): Promise<void>
- *   updateSong(s: Song): Promise<void>   (keeps the stored audio)
- *   loadSongAudio(id: string): Promise<Blob | null>
- *   deleteSong(id: string): Promise<void>   (removes the audio too, keeps the song's runs)
  *   listComposedSongs(): Promise<ComposedSong[]>   (invalid ones are skipped)
  *   saveComposedSong(s: ComposedSong): Promise<void>
  *   deleteComposedSong(id: string): Promise<void>   (keeps the song's runs)
@@ -185,11 +178,6 @@ export interface IStorage {
   listPatterns(): Promise<Pattern[]>;
   savePattern(p: Pattern): Promise<void>;
   deletePattern(id: string): Promise<void>;
-  listSongs(): Promise<Song[]>;
-  saveSong(s: Song, audio: Blob): Promise<void>;
-  updateSong(s: Song): Promise<void>;
-  loadSongAudio(id: string): Promise<Blob | null>;
-  deleteSong(id: string): Promise<void>;
   listComposedSongs(): Promise<ComposedSong[]>;
   saveComposedSong(s: ComposedSong): Promise<void>;
   deleteComposedSong(id: string): Promise<void>;

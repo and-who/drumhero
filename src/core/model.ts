@@ -52,6 +52,31 @@ export interface PatternMarker {
   label: string | null;
 }
 
+/**
+ * A change of pattern or tempo on the shared clock, announced before it happens: a new part of a
+ * composed song, a step of the endless tempo ramp or a level change in a challenge.
+ */
+export interface PlannedChange {
+  time: number;
+  /** Name of the pattern that starts here; null if the pattern stays. */
+  pattern: string | null;
+  fromBpm: number;
+  toBpm: number;
+}
+
+/** What one bar of a challenge plays. See core/challenge.ts. */
+export interface BarPlan {
+  /** Stage pattern (one cycle of it, no sections). */
+  pattern: Pattern;
+  /** 0-based stage index. */
+  stage: number;
+  bpm: number;
+  /** Bar where the stage started; the pattern runs from there. */
+  startBar: number;
+  /** Stage name for markers and announcements; null if the challenge has only one stage. */
+  name: string | null;
+}
+
 /** A pattern note placed on the shared clock (AudioContext time, seconds). */
 export interface ScheduledNote {
   /** Running index across the whole run, starting at 0. */
@@ -63,27 +88,6 @@ export interface ScheduledNote {
   /** Bar number (0-based, count-in excluded). */
   bar: number;
   bpm: number;
-}
-
-/**
- * A level generated from an uploaded audio file. Its pattern spans the whole song as one cycle;
- * the audio itself is stored separately (it never leaves the device and is not part of exports).
- */
-export interface Song {
-  formatVersion: 1;
-  /** Same as pattern.id, starts with 'song-'. */
-  id: string;
-  name: string;
-  fileName: string;
-  durationSec: number;
-  /** Fixed tempo of the song (the music cannot be played faster or slower). */
-  bpm: number;
-  /** Audio time (s) of pattern beat 0; may be negative if the first bar starts before the audio. */
-  firstBeatSec: number;
-  pattern: Pattern;
-  /** Options the pattern was generated with, so the analysis can be re-run and adjusted. */
-  analysis: { sensitivity: number; bpmOverride: number | null };
-  createdAt: string; // ISO date
 }
 
 /** One part of a composed song: a rudiment or custom pattern, played `repeats` times in a row. */
@@ -200,11 +204,27 @@ export interface RunTimeline {
   barStarts: number[];
 }
 
-export type RunMode = 'fixed' | 'endless';
+export type RunMode = 'fixed' | 'endless' | 'challenge';
 
 export interface TempoRamp {
   stepBpm: number;
   everyBars: number;
+}
+
+/** Challenge levels: step up while the accuracy holds, otherwise stay. See core/challenge.ts. */
+export interface ChallengeSettings {
+  /** Mean accuracy % over `holdBars` bars to move up a level. */
+  upAccuracy: number;
+  holdBars: number;
+  stepBpm: number;
+}
+
+/** Highest level a challenge run reached (by tempo, then stage). */
+export interface ChallengeResult {
+  stages: number;
+  /** 0-based. */
+  maxStage: number;
+  maxBpm: number;
 }
 
 export interface RunRecord {
@@ -220,11 +240,16 @@ export interface RunRecord {
   hits: Array<Hit & { noteIndex: number | null }>;
   judgements: Judgement[];
   summary: RunSummary;
+  /** Challenge runs only. */
+  challenge?: ChallengeResult;
 }
 
-/** v2: the stroke sounds per key, pad and microphone (`sounds`) are gone; the theme sets the sound. */
+/**
+ * v2: the stroke sounds per key, pad and microphone (`sounds`) are gone; the theme sets the sound.
+ * v3: the song (MP3) volume `volumes.music` is gone with the song import.
+ */
 export interface Settings {
-  formatVersion: 2;
+  formatVersion: 3;
   keys: { left: string; right: string }; // KeyboardEvent.code, default 'KeyF' / 'KeyJ'
   /** MIDI note numbers of the pads per hand (a pad belongs to at most one hand). See core/midiPads.ts. */
   midi: { leftNotes: number[]; rightNotes: number[]; inputId: string | null };
@@ -234,7 +259,7 @@ export interface Settings {
    * 0..1. `master` scales the others; `hit` is the stroke sound for keyboard and MIDI alike;
    * `preview` plays every note of the pattern when it is due (0 = off).
    */
-  volumes: { master: number; click: number; hit: number; music: number; preview: number };
+  volumes: { master: number; click: number; hit: number; preview: number };
   /** Metronome grid. See core/clickGrid.ts. */
   clickGrid: ClickGrid;
   windows: TimingWindows;
@@ -248,18 +273,20 @@ export interface Settings {
     suggestStepBpm: number; // default 5
     endlessRamp: TempoRamp | null; // null = no automatic ramp
   };
+  challenge: ChallengeSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  formatVersion: 2,
+  formatVersion: 3,
   keys: { left: 'KeyF', right: 'KeyJ' },
   midi: { leftNotes: [], rightNotes: [], inputId: null },
   padNav: { up: [], down: [], left: [], right: [], select: [], back: [] },
-  volumes: { master: 1, click: 0.7, hit: 0.6, music: 0.8, preview: 0 },
+  volumes: { master: 1, click: 0.7, hit: 0.6, preview: 0 },
   clickGrid: 'quarter',
   windows: { perfectMs: 25, goodMs: 50, missMs: 100 },
   leadTimeSec: 2,
   comboMode: true,
   calibrationMs: { keyboard: 0, midi: 0 },
   tempo: { suggestThreshold: 90, suggestStepBpm: 5, endlessRamp: null },
+  challenge: { upAccuracy: 90, holdBars: 4, stepBpm: 5 },
 };

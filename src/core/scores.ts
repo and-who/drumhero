@@ -1,4 +1,4 @@
-import type { RunMode, RunRecord, Tier } from './model';
+import type { ChallengeResult, RunMode, RunRecord, Tier } from './model';
 
 /** The part of a run needed for highscores and the score history (no hits or judgements). */
 export interface ScoreEntry {
@@ -9,6 +9,8 @@ export interface ScoreEntry {
   mode: RunMode;
   startBpm: number;
   endBpm: number;
+  /** Challenge runs: highest level reached. */
+  challenge?: ChallengeResult;
 }
 
 /** Score entries per pattern id, each list oldest first. */
@@ -26,6 +28,7 @@ export function toScoreEntry(r: RunRecord): ScoreEntry {
     mode: r.mode,
     startBpm: r.startBpm,
     endBpm: r.endBpm,
+    ...(r.challenge ? { challenge: r.challenge } : {}),
   };
 }
 
@@ -53,6 +56,25 @@ export function highscore(entries: readonly ScoreEntry[]): ScoreEntry | null {
   let best: ScoreEntry | null = null;
   for (const e of entries) if (!best || e.accuracy > best.accuracy) best = e;
   return best;
+}
+
+/** True if challenge result `a` beats `b`: higher tempo, then a later stage. */
+export function beatsChallenge(a: ChallengeResult, b: ChallengeResult | null): boolean {
+  return !b || a.maxBpm > b.maxBpm || (a.maxBpm === b.maxBpm && a.maxStage > b.maxStage);
+}
+
+/** The challenge run with the highest level; on a tie the earliest one. Null without challenge runs. */
+export function challengeHighscore(entries: readonly ScoreEntry[]): (ScoreEntry & { challenge: ChallengeResult }) | null {
+  let best: (ScoreEntry & { challenge: ChallengeResult }) | null = null;
+  for (const e of entries) {
+    if (e.challenge && beatsChallenge(e.challenge, best?.challenge ?? null)) best = { ...e, challenge: e.challenge };
+  }
+  return best;
+}
+
+/** "125 BPM", with the stage for challenges over several patterns, e.g. "125 BPM · stage 2/3". */
+export function challengeLevelText(c: ChallengeResult): string {
+  return `${Math.round(c.maxBpm)} BPM${c.stages > 1 ? ` · stage ${c.maxStage + 1}/${c.stages}` : ''}`;
 }
 
 /** The last `n` entries, oldest first. */

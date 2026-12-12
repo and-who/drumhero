@@ -16,7 +16,6 @@ import {
 } from '../core/composedSong';
 import type { ComposedSong, Pattern } from '../core/model';
 import { RUDIMENTS } from '../core/rudiments';
-import { useConfirm } from './ConfirmDialog';
 import { patternMeta } from './StartView';
 
 interface Props {
@@ -30,6 +29,8 @@ interface Props {
   onSave: (song: ComposedSong) => Promise<void>;
   onPractice: (song: ComposedSong) => Promise<void>;
   onCancel: () => void;
+  /** Reports unsaved changes, so every way out (Cancel, header, browser back) asks first. */
+  onDirtyChange: (dirty: boolean) => void;
 }
 
 function barsText(n: number): string {
@@ -41,9 +42,8 @@ function durationText(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bpm, onSave, onPractice, onCancel }: Props) {
+export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bpm, onSave, onPractice, onCancel, onDirtyChange }: Props) {
   const [draft, setDraft] = useState(initial);
-  const confirm = useConfirm();
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -51,6 +51,13 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
   const built = buildSongPattern({ id: draft.id ?? COMPOSED_ID_PREFIX, name: draft.name, parts: draft.parts }, lookup);
   // Parts must share one time signature; the first part sets it.
   const songTimeSignature = draft.parts.map((p) => lookup(p.patternId)).find(Boolean)?.timeSignature;
+
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+    // Only on changes of the flag; the callback identity changes with every App render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -79,10 +86,6 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
     });
   };
 
-  const cancel = async () => {
-    if (dirty && !(await confirm('Discard unsaved changes?', { confirmLabel: 'Discard', danger: true }))) return;
-    onCancel();
-  };
 
   const fits = (p: Pattern) =>
     !songTimeSignature || (p.timeSignature[0] === songTimeSignature[0] && p.timeSignature[1] === songTimeSignature[1]);
@@ -223,7 +226,7 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
         <button disabled={busy} onClick={() => submit(onSave)}>
           Save
         </button>
-        <button disabled={busy} data-nav-back onClick={() => void cancel()}>
+        <button disabled={busy} data-nav-back onClick={onCancel}>
           Cancel
         </button>
       </div>

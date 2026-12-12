@@ -9,18 +9,12 @@ import { createInputs, type RunConfig } from './App';
 import { usePadActions, useSuspendPadNav } from './padNav';
 import { minimapBarAt, startRenderer, type RenderState } from './renderer';
 import { GameSession } from './session';
+import { MODE_LABEL } from './ScoreHistory';
 import { VolumeControls } from './VolumeControls';
-
-/** Music of a song level and the audio time of its first downbeat. */
-export interface GameMusic {
-  buffer: AudioBuffer;
-  firstBeatSec: number;
-}
 
 interface Props {
   config: RunConfig;
   pattern: Pattern;
-  music?: GameMusic;
   /** Bars of a fixed run (songs are played once from start to end); default 8. */
   bars?: number;
   settings: Settings;
@@ -33,7 +27,7 @@ interface Props {
   onRestart: () => void;
 }
 
-export function GameView({ config, pattern, music, bars, settings, audio, onVolumesChange, onFinish, onAbort, onRestart }: Props) {
+export function GameView({ config, pattern, bars, settings, audio, onVolumesChange, onFinish, onAbort, onRestart }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<GameSession | null>(null);
   const renderState = useRef<RenderState>({ minimap: null, hoverBar: null });
@@ -66,7 +60,6 @@ export function GameView({ config, pattern, music, bars, settings, audio, onVolu
         pattern,
         bpm: config.bpm,
         mode: config.mode,
-        ...(music ? { music } : {}),
         ...(bars !== undefined ? { bars } : {}),
         settings,
         audio,
@@ -161,8 +154,16 @@ export function GameView({ config, pattern, music, bars, settings, audio, onVolu
       )}
       {!error && (
         <div className="game-transport" role="group" aria-label="Run">
+          {/* Same as Esc: aborts a fixed run, stops and saves an endless or challenge run. */}
+          <button onClick={transport(() => sessionRef.current?.stop())}>← Back</button>
+          {/* A challenge runs until stopped, so stopping is its main action instead of Pause. */}
+          {config.mode === 'challenge' && (
+            <button className="primary" onClick={transport(() => sessionRef.current?.stop())}>
+              ■ Stop challenge
+            </button>
+          )}
           <button
-            className="primary"
+            className={config.mode === 'challenge' ? undefined : 'primary'}
             onClick={transport(() => (paused ? sessionRef.current?.resume() : sessionRef.current?.pause()))}
           >
             {paused ? '▶ Resume' : '❚❚ Pause'}
@@ -173,7 +174,7 @@ export function GameView({ config, pattern, music, bars, settings, audio, onVolu
       <div className="game-overlay">
         <VolumeControls volumes={settings.volumes} onChange={onVolumesChange} />
         <span className="game-hint">
-          {config.mode === 'fixed' ? 'Fixed' : 'Endless'} · Esc{backPads.length > 0 ? ' or back pad' : ''} to{' '}
+          {MODE_LABEL[config.mode]} · Esc{backPads.length > 0 ? ' or back pad' : ''} to{' '}
           {config.mode === 'fixed' ? 'abort' : 'stop & save'}
         </span>
         <span className="debug">

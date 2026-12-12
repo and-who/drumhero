@@ -10,10 +10,11 @@ import {
   type Hand,
   type Judgement,
   type PatternMarker,
+  type PlannedChange,
   type ScheduledNote,
   type TimingWindows,
 } from '../core/model';
-import { firstNoteOfBar, type Stroke, type Timeline } from './session';
+import { firstNoteOfBar, type Announcement, type Stroke, type Timeline } from './session';
 import { readGameTheme, type GameTheme } from './theme';
 
 type RenderFrame = GameFrame & {
@@ -25,6 +26,8 @@ type RenderFrame = GameFrame & {
   windows?: TimingWindows;
   position?: { bar: number; frac: number } | null;
   paused?: boolean;
+  announcement?: Announcement | null;
+  challenge?: boolean;
 };
 
 /** Where the minimap rows were drawn in the last frame (CSS px), for clicks; written by the renderer. */
@@ -80,6 +83,10 @@ const METER_SPACE = 100;
 const METER_PERFECT_FLASH_SEC = 0.35;
 /** Seconds the tempo-up banner and HUD highlight stay visible after the BPM rises. */
 const TEMPO_FLASH_SEC = 2.2;
+/** Announcement text: font size from far ahead to the change, and how long it fades out after it. */
+const ANNOUNCE_MIN_PX = 16;
+const ANNOUNCE_MAX_PX = 56;
+const ANNOUNCE_FADE_SEC = 0.4;
 
 /**
  * Right column, mirroring the minimap: the tempo panel on top, the combo meter below it. It stays
@@ -116,7 +123,7 @@ export interface RendererOptions {
   combo: boolean;
 }
 
-/** Last tempo increase seen by the renderer, for the tempo-up banner. */
+/** Last tempo change seen by the renderer, for the tempo banner. */
 interface TempoChange {
   lastBpm: number | null;
   changedAt: number;
@@ -188,7 +195,7 @@ function render(
 ): number {
   const { now, leadTimeSec } = f;
   const bpm = Math.round(f.bpm);
-  if (tempo.lastBpm !== null && bpm > tempo.lastBpm && !f.countIn) {
+  if (tempo.lastBpm !== null && bpm !== tempo.lastBpm && !f.countIn) {
     tempo.changedAt = now;
     tempo.delta = bpm - tempo.lastBpm;
   }
@@ -296,7 +303,7 @@ function render(
     ctx.globalAlpha = 1;
   }
 
-  // HUD (the BPM lights up and pulses right after a tempo increase)
+  // HUD (the BPM lights up and pulses right after a tempo change)
   ctx.save();
   ctx.font = `700 34px ${theme.fontDisplay}`;
   ctx.textAlign = 'left';
@@ -313,7 +320,7 @@ function render(
     ctx.shadowBlur = 0;
     ctx.font = `700 22px ${theme.fontDisplay}`;
     ctx.globalAlpha = tempoFlash;
-    ctx.fillText(`▲ +${tempo.delta}`, ctx.measureText(bpmText).width * (34 / 22) + 12, 8);
+    ctx.fillText(deltaText(tempo.delta), ctx.measureText(bpmText).width * (34 / 22) + 12, 8);
   } else {
     ctx.fillStyle = theme.text;
     ctx.fillText(bpmText, 28, 24);
@@ -333,6 +340,7 @@ function render(
       ? drawMinimap(ctx, f, f.timeline, { x: 28, y: MINIMAP_TOP, w: minimapW, h: h - MINIMAP_TOP - 24 }, state.hoverBar, theme)
       : null;
 
+  if (!f.paused && !f.countIn) drawAnnouncement(ctx, w, h, f, theme);
   if (tempoFlash > 0) drawTempoBanner(ctx, w, h, bpm, tempo.delta, tempoAge, theme);
 
   if (f.paused) {
@@ -589,7 +597,7 @@ function drawPatternMarkers(
   }
 }
 
-/** Dashed line across the lanes where the tempo goes up, so the change can be seen coming. */
+/** Dashed line across the lanes where the tempo changes, so the change can be seen coming. */
 function drawTempoMarkers(
   ctx: CanvasRenderingContext2D,
   f: RenderFrame,
@@ -602,7 +610,7 @@ function drawTempoMarkers(
   const notes = f.visibleNotes;
   for (let i = 1; i < notes.length; i++) {
     const n = notes[i];
-    if (n.bpm <= notes[i - 1].bpm) continue;
+    if (n.bpm === notes[i - 1].bpm) continue;
     const t = f.timeline ? f.timeline.barStartTime(n.bar) : n.time;
     const y = yOf(t);
     if (y > hitY || y < 0) continue;
@@ -622,12 +630,12 @@ function drawTempoMarkers(
     ctx.font = `700 16px ${theme.fontUi}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`▲ ${Math.round(n.bpm)} BPM`, laneX.R + laneW + METER_GAP + METER_W + 30, y);
+    ctx.fillText(`${n.bpm > notes[i - 1].bpm ? '▲' : '▼'} ${Math.round(n.bpm)} BPM`, laneX.R + laneW + METER_GAP + METER_W + 30, y);
     ctx.restore();
   }
 }
 
-/** Big centered "Tempo up" banner that pops in and fades out after the BPM rises. */
+/** Big centered "Tempo up" / "Tempo down" banner that pops in and fades out after the BPM changes. */
 function drawTempoBanner(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -649,9 +657,62 @@ function drawTempoBanner(
   ctx.shadowColor = theme.hitLine;
   ctx.shadowBlur = Math.max(theme.glow, 16);
   ctx.font = `700 28px ${theme.fontUi}`;
-  ctx.fillText(`TEMPO UP  +${delta}`, 0, -40);
+  ctx.fillText(`${delta > 0 ? 'TEMPO UP' : 'TEMPO DOWN'}  ${deltaText(delta).slice(2)}`, 0, -40);
   ctx.font = `700 72px ${theme.fontDisplay}`;
   ctx.fillText(`${bpm} BPM`, 0, 20);
+  ctx.restore();
+}
+
+const deltaText = (delta: number) => (delta > 0 ? `▲ +${delta}` : `▼ −${-delta}`);
+
+/** Headline and text of an announcement, e.g. "LEVEL UP" and "Single Paradiddle · 120 → 125 BPM". */
+function announcementText(c: PlannedChange, challenge: boolean): { head: string; text: string } {
+  const down = c.toBpm < c.fromBpm;
+  const tempo = c.toBpm !== c.fromBpm ? `${Math.round(c.fromBpm)} → ${Math.round(c.toBpm)} BPM` : null;
+  const head = challenge ? (down ? 'TEMPO DOWN' : 'LEVEL UP') : c.pattern ? 'NEXT' : down ? 'TEMPO DOWN' : 'TEMPO UP';
+  return { head, text: [c.pattern, tempo].filter(Boolean).join(' · ') };
+}
+
+/**
+ * The coming change, above the lanes: small, faint and blinking slowly at first, then bigger, more
+ * opaque and blinking faster until it is at full size exactly on the change. It blinks on the beat
+ * (quarters, then 8ths, in the last beat 16ths), so every pulse lands on a beat and the last one on
+ * the change. A pattern change fades out afterwards; a tempo change hands over to the tempo banner.
+ */
+function drawAnnouncement(ctx: CanvasRenderingContext2D, w: number, h: number, f: RenderFrame, theme: GameTheme): void {
+  const a = f.announcement;
+  if (!a) return;
+  const { change, start, beatSec } = a;
+  const after = f.now - change.time;
+  const tempoChange = change.toBpm !== change.fromBpm;
+  if (after > 0 && (tempoChange || after > ANNOUNCE_FADE_SEC)) return;
+
+  const progress = Math.min(1, Math.max(0, (f.now - start) / Math.max(1e-3, change.time - start)));
+  const beatsLeft = Math.max(0, -after / beatSec);
+  const perBeat = beatsLeft > 4 ? 1 : beatsLeft > 1 ? 2 : 4;
+  const blink = after > 0 ? 1 : (0.5 + 0.5 * Math.cos(2 * Math.PI * beatsLeft * perBeat)) ** 2;
+  const fade = after > 0 ? 1 - after / ANNOUNCE_FADE_SEC : 1;
+  const ease = progress ** 1.5;
+  const { head, text } = announcementText(change, !!f.challenge);
+  const color = change.toBpm < change.fromBpm ? theme.miss : theme.hitLine;
+
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, (0.25 + 0.75 * ease) * (0.3 + 0.7 * blink) * fade);
+  ctx.translate(w / 2, h * 0.32);
+  const size = ANNOUNCE_MIN_PX + (ANNOUNCE_MAX_PX - ANNOUNCE_MIN_PX) * ease;
+  ctx.font = `700 ${size}px ${theme.fontDisplay}`;
+  // Long pattern names shrink to fit the screen.
+  const fit = Math.min(1, (w - 48) / Math.max(1, ctx.measureText(text).width));
+  const scale = fit * (1 + (0.15 * Math.max(0, after)) / ANNOUNCE_FADE_SEC);
+  ctx.scale(scale, scale);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = Math.max(theme.glow, 12) * ease * blink;
+  ctx.fillText(text, 0, size * 0.35);
+  ctx.font = `700 ${Math.max(12, size * 0.45)}px ${theme.fontUi}`;
+  ctx.fillText(head, 0, -size * 0.6);
   ctx.restore();
 }
 

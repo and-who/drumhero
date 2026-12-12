@@ -78,6 +78,9 @@ interface Drone {
 const PREVIEW_TONE: ToneSpec = { from: 820, to: 780, decay: 0.025, gain: 0.7, partials: [1, 2.1] };
 const PREVIEW_PAN: Record<Hand, number> = { L: -0.5, R: 0.5 };
 
+/** Each stroke is detuned by a random amount up to this many cents, so repeated strokes sound less mechanical. */
+const HIT_DETUNE_CENTS = 30;
+
 const RESUME_TIMEOUT_MS = 1500;
 
 /**
@@ -96,14 +99,12 @@ export class AudioEngine implements IAudioEngine {
   private theme: ThemeId = 'techno';
   /** Rendered sounds per theme, built on first use. */
   private themeBuffers: Partial<Record<ThemeId, { noise?: AudioBuffer; tone?: AudioBuffer; pluck: AudioBuffer }>> = {};
-  private musicGain: GainNode | null = null;
   private previewGain: GainNode | null = null;
   private previewPan: Partial<Record<Hand, StereoPannerNode>> = {};
-  private music: AudioBufferSourceNode | null = null;
   private clickBuffers: Partial<Record<ScheduledClick['kind'], AudioBuffer>> = {};
   private previewBuffer: AudioBuffer | null = null;
   private scheduled = new Set<AudioBufferSourceNode>();
-  private volumes: Settings['volumes'] = { master: 1, click: 0.7, hit: 0.6, music: 0.8, preview: 0 };
+  private volumes: Settings['volumes'] = { master: 1, click: 0.7, hit: 0.6, preview: 0 };
 
   async resume(): Promise<void> {
     const ctx = this.ensureContext();
@@ -133,7 +134,6 @@ export class AudioEngine implements IAudioEngine {
       this.masterGain.connect(ctx.destination);
       this.clickGain = ctx.createGain();
       this.hitGain = ctx.createGain();
-      this.musicGain = ctx.createGain();
       this.previewGain = ctx.createGain();
       this.clickGain.connect(this.masterGain);
       this.hitGain.connect(this.masterGain);
@@ -143,7 +143,6 @@ export class AudioEngine implements IAudioEngine {
       this.droneReverb = ctx.createConvolver();
       this.droneReverb.buffer = makeReverbImpulse(ctx, DRONE_REVERB_SECONDS);
       this.droneReverb.connect(this.hitGain);
-      this.musicGain.connect(this.masterGain);
       this.previewGain.connect(this.masterGain);
       for (const hand of ['L', 'R'] as const) {
         const pan = ctx.createStereoPanner();
@@ -236,8 +235,10 @@ export class AudioEngine implements IAudioEngine {
       g.connect(sendGain).connect(this.reverb);
       nodes.push(sendGain);
     }
+    const detune = (Math.random() * 2 - 1) * HIT_DETUNE_CENTS;
     let pending = 0;
     const play = (src: AudioBufferSourceNode, ...chain: AudioNode[]) => {
+      src.detune.value = detune;
       pending++;
       let node: AudioNode = src;
       for (const n of chain) node = node.connect(n);
@@ -253,7 +254,8 @@ export class AudioEngine implements IAudioEngine {
       src.buffer = bufs.noise;
       const filter = ctx.createBiquadFilter();
       filter.type = spec.noise.filter;
-      filter.frequency.value = spec.noise.freq;
+      // The filter follows the detune so the noise shifts along with the tone.
+      filter.frequency.value = spec.noise.freq * 2 ** (detune / 1200);
       filter.Q.value = spec.noise.q;
       const level = ctx.createGain();
       level.gain.value = spec.noise.gain;
@@ -419,48 +421,10 @@ export class AudioEngine implements IAudioEngine {
     if (this.masterGain) this.masterGain.gain.value = v.master;
     if (this.clickGain) this.clickGain.gain.value = v.click;
     if (this.hitGain) this.hitGain.gain.value = v.hit;
-    if (this.musicGain) this.musicGain.gain.value = v.music;
     if (this.previewGain) this.previewGain.gain.value = v.preview;
   }
 
-  /** Decodes on the shared context; decoding works while the context is still suspended. */
-  decode(data: ArrayBuffer): Promise<AudioBuffer> {
-    return this.ensureContext().decodeAudioData(data);
-  }
-
-  playMusic(buffer: AudioBuffer, when: number): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.musicGain) return;
-    this.stopMusic();
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.connect(this.musicGain);
-    src.onended = () => {
-      if (this.music === src) this.music = null;
-      src.disconnect();
-    };
-    this.music = src;
-    // Too late for the requested start: start now, skipping what should already have played.
-    const startAt = Math.max(when, ctx.currentTime);
-    const offset = startAt - when;
-    if (offset < buffer.duration) src.start(startAt, offset);
-  }
-
-  private stopMusic(): void {
-    const src = this.music;
-    if (!src) return;
-    this.music = null;
-    src.onended = null;
-    try {
-      src.stop();
-    } catch {
-      // never started
-    }
-    src.disconnect();
-  }
-
   cancelScheduled(): void {
-    this.stopMusic();
     this.releaseDrone();
     for (const src of this.scheduled) {
       src.onended = null;

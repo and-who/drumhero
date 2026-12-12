@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { RUDIMENTS } from './rudiments';
 import { Sequencer } from './sequencer';
-import type { Pattern } from './model';
+import { buildSongPattern } from './composedSong';
+import type { BarPlan, Pattern } from './model';
 
 const byId = (id: string) => RUDIMENTS.find((p) => p.id === id) as Pattern;
 const single = byId('single-stroke-roll');
@@ -26,14 +27,6 @@ describe('Sequencer', () => {
     expect(clicks.slice(0, 4).every((c) => c.countIn)).toBe(true);
     expect(clicks.map((c) => c.kind)).toEqual(['downbeat', 'beat', 'beat', 'beat', 'downbeat', 'beat', 'beat', 'beat']);
     expect(clicks[4]).toMatchObject({ time: 2, countIn: false });
-  });
-
-  it('clicks only during the count-in when asked to', () => {
-    const seq = new Sequencer({ pattern: single, bpm: 120, startTime: 0, bars: 2, clickGrid: 'pattern', clicks: 'countIn' });
-    const clicks = seq.clicksUntil(Infinity);
-    expect(clicks.length).toBeGreaterThan(0);
-    expect(clicks.every((c) => c.countIn)).toBe(true);
-    expect(seq.notesUntil(Infinity)).toHaveLength(32);
   });
 
   it('adds subdivision clicks on a triplet grid', () => {
@@ -155,5 +148,62 @@ describe('Sequencer', () => {
     expect(seq.firstBarTime).toBeCloseTo(240 / 70);
     expect(seq.notesUntil(seq.barStartTime(3))[0]).toMatchObject({ bar: 2, bpm: 70 });
     expect(seq.bpmAt(seq.barStartTime(4) + 0.01)).toBe(80);
+  });
+
+  it('announces the steps of the endless tempo ramp, not the run start', () => {
+    const seq = new Sequencer({
+      pattern: single, bpm: 60, startTime: 0, bars: null, ramp: { stepBpm: 10, everyBars: 2 }, clickGrid: 'quarter',
+    });
+    const changes = seq.changes(0, seq.barStartTime(4) + 0.01);
+    expect(changes).toEqual([
+      { time: seq.barStartTime(2), pattern: null, fromBpm: 60, toBpm: 70 },
+      { time: seq.barStartTime(4), pattern: null, fromBpm: 70, toBpm: 80 },
+    ]);
+    const fixed = new Sequencer({ pattern: single, bpm: 60, startTime: 0, bars: 4, clickGrid: 'quarter' });
+    expect(fixed.changes(0, Infinity)).toEqual([]);
+  });
+
+  it('announces new parts of a composed song, but not repeats or a loop back to the same part', () => {
+    const lookup = (id: string) => RUDIMENTS.find((p) => p.id === id);
+    const built = buildSongPattern(
+      { id: 'composed-x', name: 'X', parts: [{ patternId: 'single-stroke-roll', repeats: 2 }, { patternId: 'single-paradiddle', repeats: 1 }] },
+      lookup,
+    );
+    if (!built.ok) throw new Error('song');
+    const seq = new Sequencer({ pattern: built.pattern, bpm: 120, startTime: 0, bars: null, clickGrid: 'quarter' });
+    const changes = seq.changes(0, seq.barStartTime(4));
+    expect(changes.map((c) => [c.time, c.pattern])).toEqual([
+      [seq.barStartTime(2), 'Single Paradiddle'],
+      [seq.barStartTime(3), 'Single Stroke Roll'],
+    ]);
+    const one = buildSongPattern({ id: 'composed-y', name: 'Y', parts: [{ patternId: 'single-stroke-roll', repeats: 2 }] }, lookup);
+    if (!one.ok) throw new Error('song');
+    expect(new Sequencer({ pattern: one.pattern, bpm: 120, startTime: 0, bars: null, clickGrid: 'quarter' }).changes(0, 20)).toEqual([]);
+  });
+
+  it('does not announce the first bar of a later segment', () => {
+    const ramp = { stepBpm: 10, everyBars: 2 };
+    const seq = new Sequencer({ pattern: single, bpm: 60, startTime: 0, bars: null, ramp, fromBar: 2, clickGrid: 'quarter' });
+    expect(seq.changes(0, seq.barStartTime(4)).map((c) => c.toBpm)).toEqual([80]);
+  });
+
+  it('plays a bar plan: pattern, tempo and stage start per bar', () => {
+    const paradiddle = byId('single-paradiddle');
+    const plans: BarPlan[] = [
+      { pattern: single, stage: 0, bpm: 60, startBar: 0, name: 'Single Stroke Roll' },
+      { pattern: single, stage: 0, bpm: 120, startBar: 0, name: 'Single Stroke Roll' },
+      { pattern: paradiddle, stage: 1, bpm: 120, startBar: 2, name: 'Single Paradiddle' },
+    ];
+    const seq = new Sequencer({ pattern: single, bpm: 999, startTime: 0, bars: null, plan: (bar) => plans[Math.min(bar, 2)], clickGrid: 'quarter' });
+    expect(seq.firstBarTime).toBe(4);
+    expect(seq.barStartTime(2)).toBe(10);
+    const notes = seq.notesUntil(seq.barStartTime(3));
+    expect(notes.filter((n) => n.bar === 2).map((n) => n.hand).join('')).toBe('RLRRLRLLRLRRLRLL');
+    expect(notes.find((n) => n.bar === 1)?.bpm).toBe(120);
+    expect(seq.changes(0, seq.barStartTime(3))).toEqual([
+      { time: 8, pattern: null, fromBpm: 60, toBpm: 120 },
+      { time: 10, pattern: 'Single Paradiddle', fromBpm: 120, toBpm: 120 },
+    ]);
+    expect(seq.patternMarkers(9.9, 10.1)).toEqual([{ time: 10, partStart: true, label: 'Single Paradiddle' }]);
   });
 });

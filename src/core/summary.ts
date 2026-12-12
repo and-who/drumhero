@@ -21,7 +21,7 @@ export function summarize(judgements: readonly Judgement[], notes: readonly Sche
   }
 
   const totalNotes = notes.length;
-  const accuracy = totalNotes > 0 ? points / totalNotes : 0;
+  const accuracy = weightedAccuracy(judgements, totalNotes);
   return {
     totalNotes,
     counts,
@@ -30,6 +30,14 @@ export function summarize(judgements: readonly Judgement[], notes: readonly Sche
     timing: { L: handTiming(offsets.L), R: handTiming(offsets.R) },
     tempo: summarizeTempo(timingPoints),
   };
+}
+
+/** Weighted accuracy 0..100 of `totalNotes` notes from their judgements (unjudged notes count as 0). */
+export function weightedAccuracy(judgements: readonly Judgement[], totalNotes: number): number {
+  if (totalNotes <= 0) return 0;
+  let points = 0;
+  for (const j of judgements) points += WEIGHTS[j.grade];
+  return points / totalNotes;
 }
 
 /** Counts and weighted accuracy per bar, for bars 0..bars-1 (bars without notes get accuracy null). */

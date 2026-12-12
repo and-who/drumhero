@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunRecord } from './model';
-import { addToScoreBook, buildScoreBook, highscore, recentScores } from './scores';
+import { addToScoreBook, buildScoreBook, challengeHighscore, challengeLevelText, highscore, recentScores } from './scores';
 import { summarize } from './summary';
 
 const run = (id: string, patternId: string, startedAt: string, accuracy: number): RunRecord => ({
@@ -47,6 +47,31 @@ describe('highscore', () => {
     ]).get('p')!;
     expect(highscore(entries)?.runId).toBe('b');
     expect(highscore([])).toBeNull();
+  });
+});
+
+describe('challengeHighscore', () => {
+  const challenge = (id: string, startedAt: string, maxBpm: number, maxStage: number): RunRecord => ({
+    ...run(id, 'p', startedAt, 50),
+    mode: 'challenge',
+    challenge: { stages: 3, maxStage, maxBpm },
+  });
+
+  it('is the highest tempo, then the later stage, the earliest on a tie; other runs do not count', () => {
+    const entries = buildScoreBook([
+      run('fixed', 'p', '2026-01-01T00:00:00Z', 99),
+      challenge('a', '2026-01-02T00:00:00Z', 120, 2),
+      challenge('b', '2026-01-03T00:00:00Z', 125, 0),
+      challenge('c', '2026-01-04T00:00:00Z', 125, 1),
+      challenge('d', '2026-01-05T00:00:00Z', 125, 1),
+    ]).get('p')!;
+    expect(challengeHighscore(entries)?.runId).toBe('c');
+    expect(challengeHighscore(entries.slice(0, 1))).toBeNull();
+  });
+
+  it('names the stage only for several stages', () => {
+    expect(challengeLevelText({ stages: 3, maxStage: 1, maxBpm: 125 })).toBe('125 BPM · stage 2/3');
+    expect(challengeLevelText({ stages: 1, maxStage: 0, maxBpm: 90 })).toBe('90 BPM');
   });
 });
 

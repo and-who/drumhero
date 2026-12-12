@@ -52,6 +52,10 @@ Eingereicht: 2026-12-11
 | FR-11 | Combo-Sound: Mit steigender Combo baut sich ein Drone in langem Hall auf (zweite Stufe: Sitar auf der Quinte), die Schläge bekommen Hall | [.scratch/combo-sound/spec.md](.scratch/combo-sound/spec.md) |
 | FR-12 | Sound kommt vom Theme statt pro Pad (Schlag, Drone und Zupfton je Theme), Settings-Reset, Theme Indie entfällt | [.scratch/theme-sounds/spec.md](.scratch/theme-sounds/spec.md) |
 | FR-13 | Mobile- und Touch-Optimierung (Touch-Flächen für L und R, Layout für kleine Bildschirme) | [.scratch/mobile-touch/spec.md](.scratch/mobile-touch/spec.md) |
+| FR-14 | Challenge-Modus: Pattern und Tempo steigen mit gehaltener Accuracy, fallen bei schlechter | [.scratch/challenge-mode/spec.md](.scratch/challenge-mode/spec.md) |
+| FR-15 | Pattern- und Tempowechsel ankündigen (Text, der bis zum Wechsel anschwillt) | [.scratch/challenge-mode/spec.md](.scratch/challenge-mode/spec.md) |
+| FR-16 | Schlag-Sound bei jedem Treffer leicht zufällig verstimmen | [.scratch/hit-detune/spec.md](.scratch/hit-detune/spec.md) |
+| FR-17 | Button „Stop challenge“ in der Leiste oben, nur in der Challenge und statt Pause hervorgehoben | [.scratch/challenge-mode/spec.md](.scratch/challenge-mode/spec.md) |
 
 ## Verworfen
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { HISTORY_LENGTH, highscore, recentScores, type ScoreEntry } from '../core/scores';
+import type { RunMode } from '../core/model';
+import { HISTORY_LENGTH, challengeHighscore, challengeLevelText, highscore, recentScores, type ScoreEntry } from '../core/scores';
 import { TIER_MIN } from '../core/summary';
 
 // SVG coordinates; the chart scales with its container.
@@ -11,6 +12,8 @@ const PLOT_H = H - PAD.top - PAD.bottom;
 // Grid lines at the tier boundaries; the log scale leaves enough room between them.
 const GRID = [0, 50, 80, 90, 95, 100];
 const LOG_RANGE = Math.log(101);
+
+export const MODE_LABEL: Record<RunMode, string> = { fixed: 'Fixed', endless: 'Endless', challenge: 'Challenge' };
 
 export function bpmText(e: ScoreEntry): string {
   const start = Math.round(e.startBpm);
@@ -26,6 +29,7 @@ function dateText(iso: string): string {
 export function ScoreHistory({ entries }: { entries: readonly ScoreEntry[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const best = highscore(entries);
+  const challengeBest = challengeHighscore(entries);
   if (!best) return <p className="muted small score-history-empty">No attempts yet. Play a run to set a highscore.</p>;
 
   const recent = recentScores(entries);
@@ -51,6 +55,15 @@ export function ScoreHistory({ entries }: { entries: readonly ScoreEntry[] }) {
             {bpmText(best)} · {dateText(best.startedAt)}
           </span>
         </div>
+        {challengeBest && (
+          <div className="highscore">
+            <span className="control-label">Challenge highscore</span>
+            <span className="highscore-value">▲ {challengeLevelText(challengeBest.challenge)}</span>
+            <span className="muted small">
+              from {Math.round(challengeBest.startBpm)} BPM · {dateText(challengeBest.startedAt)}
+            </span>
+          </div>
+        )}
         <span className="muted small">
           {entries.length} {entries.length === 1 ? 'attempt' : 'attempts'}
           {entries.length > recent.length ? ` · chart shows the last ${recent.length}` : ''}
@@ -130,7 +143,7 @@ export function ScoreHistory({ entries }: { entries: readonly ScoreEntry[] }) {
               #{firstAttempt + hover} · {hovered.accuracy.toFixed(1)} % ({hovered.tier})
             </strong>
             <span>
-              {hovered.mode === 'endless' ? 'Endless' : 'Fixed'} · {bpmText(hovered)}
+              {MODE_LABEL[hovered.mode]} · {bpmText(hovered)}
             </span>
             <span>{dateText(hovered.startedAt)}</span>
           </div>

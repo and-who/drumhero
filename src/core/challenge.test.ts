@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import { ANNOUNCE_BARS, CHALLENGE_MAX_BPM, Challenge, challengeStages } from './challenge';
+import { buildSongPattern } from './composedSong';
+import type { ChallengeSettings, Pattern } from './model';
+import { RUDIMENTS } from './rudiments';
+
+const byId = (id: string) => RUDIMENTS.find((p) => p.id === id) as Pattern;
+const single = byId('single-stroke-roll');
+const paradiddle = byId('single-paradiddle');
+const whole = byId('whole-notes'); // two bars
+const settings: ChallengeSettings = { upAccuracy: 90, holdBars: 2, stepBpm: 5 };
+
+/** Plays bars in order from `from` with the given accuracies; returns the next bar. */
+function play(c: Challenge, from: number, accuracies: Array<number | null>): number {
+  accuracies.forEach((a, i) => {
+    c.plan(from + i + 1); // the session plans ahead while a bar is playing
+    c.barPlayed(from + i, a);
+  });
+  return from + accuracies.length;
+}
+
+const level = (c: Challenge, bar: number) => {
+  const p = c.plan(bar);
+  return [p.stage, p.bpm];
+};
+
+describe('challengeStages', () => {
+  it('uses a plain pattern as the only stage', () => {
+    expect(challengeStages(single)).toEqual([single]);
+  });
+
+  it('makes one stage per song part, without repeats', () => {
+    const built = buildSongPattern(
+      { id: 'composed-s', name: 'S', parts: [{ patternId: 'single-stroke-roll', repeats: 3 }, { patternId: 'single-paradiddle', repeats: 1 }] },
+      (id) => RUDIMENTS.find((p) => p.id === id),
+    );
+    if (!built.ok) throw new Error('song');
+    const stages = challengeStages(built.pattern);
+    expect(stages.map((s) => [s.name, s.lengthBeats, s.notes.length])).toEqual([
+      ['Single Stroke Roll', 4, 16],
+      ['Single Paradiddle', 4, 16],
+    ]);
+    expect(stages[1].notes[0]).toMatchObject({ at: 0, hand: 'R', accent: true });
+    expect(stages[1].sections).toBeUndefined();
+  });
+});
+
+describe('Challenge', () => {
+  it('starts with the first stage at the start tempo', () => {
+    const c = new Challenge([single, paradiddle], 80, settings);
+    expect(c.plan(0)).toMatchObject({ pattern: single, stage: 0, bpm: 80, startBar: 0, name: 'Single Stroke Roll' });
+    expect(new Challenge([single], 80, settings).plan(0).name).toBeNull();
+  });
+
+  it('moves to the next stage after holding the accuracy, announced in advance', () => {
+    const c = new Challenge([single, paradiddle], 80, settings);
+    play(c, 0, [95, 92]); // decided after bar 1
+    const first = 1 + 1 + ANNOUNCE_BARS;
+    expect(level(c, first - 1)).toEqual([0, 80]);
+    expect(c.plan(first)).toMatchObject({ stage: 1, bpm: 80, startBar: first, name: 'Single Paradiddle' });
+  });
+
+  it('starts over faster after the last stage, and speeds up directly with a single stage', () => {
+    const c = new Challenge([single, paradiddle], 80, settings);
+    let bar = play(c, 0, [95, 95]);
+    bar = play(c, bar, [null, null, 100, 100]); // bars 2-3 still stage 0 (announced), then stage 1
+    expect(level(c, bar - 1)).toEqual([1, 80]);
+    bar = play(c, bar, [100, 100, 100]);
+    expect(level(c, bar + ANNOUNCE_BARS)).toEqual([0, 85]);
+
+    const one = new Challenge([single], 80, settings);
+    play(one, 0, [95, 95]);
+    expect(one.plan(4)).toMatchObject({ stage: 0, bpm: 85, startBar: 0 });
+  });
+
+  it('stays on the level, never slower, as long as the accuracy is not held', () => {
+    const c = new Challenge([single, paradiddle], 80, settings);
+    const bar = play(c, 0, [85, 10, 0, 0, 88, 60, 89]);
+    expect(level(c, bar)).toEqual([0, 80]);
+    play(c, bar, [95, 91]); // the last bars count
+    expect(level(c, bar + 2 + ANNOUNCE_BARS)).toEqual([1, 80]);
+  });
+
+  it('ignores bars played while a change is pending and bars of an older level', () => {
+    const c = new Challenge([single], 80, settings);
+    play(c, 0, [95, 95]); // change to 85 BPM from bar 4
+    play(c, 2, [10, 10]); // still 80 BPM: neither counted nor deciding anything
+    expect(level(c, 4)).toEqual([0, 85]);
+    c.barPlayed(1, 10); // replayed after a jump back
+    play(c, 4, [95]);
+    c.plan(20);
+    expect(level(c, 20)).toEqual([0, 85]);
+  });
+
+  it('changes only at the end of a pattern cycle', () => {
+    const c = new Challenge([whole], 80, settings);
+    play(c, 0, [95, 95]); // earliest bar 4, which starts a cycle
+    expect(level(c, 4)).toEqual([0, 85]);
+    const d = new Challenge([whole], 80, settings);
+    play(d, 0, [null, 95, 95]); // earliest bar 5, the cycle ends after bar 5
+    expect(level(d, 5)).toEqual([0, 80]);
+    expect(level(d, 6)).toEqual([0, 85]);
+  });
+
+  it('keeps the tempo within bounds', () => {
+    const top = new Challenge([single], CHALLENGE_MAX_BPM, settings);
+    play(top, 0, [100, 100]);
+    expect(level(top, 10)).toEqual([0, CHALLENGE_MAX_BPM]);
+    expect(new Challenge([single], 5, settings).plan(0).bpm).toBe(20);
+  });
+
+  it('reports the highest level played, by tempo then stage', () => {
+    const c = new Challenge([single, paradiddle], 80, settings);
+    expect(c.result()).toBeNull();
+    let bar = play(c, 0, [95, 95, null, null]);
+    bar = play(c, bar, [95, 95]); // stage 1
+    expect(c.result()).toEqual({ stages: 2, maxStage: 1, maxBpm: 80 });
+    play(c, bar, [null, null, 100]); // stage 0, faster
+    expect(c.result()).toEqual({ stages: 2, maxStage: 0, maxBpm: 85 });
+  });
+});

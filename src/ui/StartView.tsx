@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { buildSongPattern, createSongDraft, draftFromSong, partBars, type PatternLookup, type SongDraft } from '../core/composedSong';
-import type { ComposedSong, Pattern, Song } from '../core/model';
+import type { ComposedSong, Pattern } from '../core/model';
 import { SUBDIVISIONS, createDraft, draftFromPattern, type Draft } from '../core/patternEditor';
 import { RUDIMENTS } from '../core/rudiments';
-import { highscore, type ScoreBook } from '../core/scores';
-import { songExcerpt } from '../core/songAnalysis';
+import { challengeHighscore, challengeLevelText, highscore, type ScoreBook } from '../core/scores';
 import { isMidiSupported } from '../platform/midi';
 import type { RunConfig } from './App';
 import { useConfirm } from './ConfirmDialog';
@@ -13,7 +12,6 @@ import { ScoreHistory } from './ScoreHistory';
 interface Props {
   config: RunConfig;
   customPatterns: Pattern[];
-  songs: Song[];
   composedSongs: ComposedSong[];
   /** Resolves rudiments and custom patterns (the parts of composed songs). */
   lookup: PatternLookup;
@@ -22,9 +20,6 @@ interface Props {
   onStart: (c: RunConfig) => Promise<void>;
   onEdit: (draft: Draft) => void;
   onDelete: (p: Pattern) => Promise<void>;
-  onImportSong: () => void;
-  onAdjustSong: (song: Song) => Promise<void>;
-  onDeleteSong: (song: Song) => Promise<void>;
   /** Opens the song builder; `createdAt` is null for a new song (also for a duplicate). */
   onEditComposedSong: (draft: SongDraft, createdAt: string | null) => void;
   onDeleteComposedSong: (song: ComposedSong) => Promise<void>;
@@ -109,11 +104,6 @@ function SongParts({ song, lookup, errors }: { song: ComposedSong; lookup: Patte
   );
 }
 
-function songMeta(s: Song): string {
-  const sec = Math.round(s.durationSec);
-  return `${s.bpm.toFixed(1)} BPM · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} · ${s.pattern.notes.length} notes`;
-}
-
 function composedMeta(s: ComposedSong, lookup: PatternLookup): string {
   const r = buildSongPattern(s, lookup);
   const parts = s.parts.length === 1 ? '1 part' : `${s.parts.length} parts`;
@@ -129,6 +119,18 @@ function BestTier(props: { scores: ScoreBook; id: string }) {
   return (
     <span className={`tier best-tier tier-${best.tier}`} aria-label={label} title={label}>
       {best.tier}
+    </span>
+  );
+}
+
+/** Highest challenge tempo of a pattern, next to its best tier. */
+function BestChallenge(props: { scores: ScoreBook; id: string }) {
+  const best = challengeHighscore(props.scores.get(props.id) ?? []);
+  if (!best) return null;
+  const label = `Challenge highscore ${challengeLevelText(best.challenge)}`;
+  return (
+    <span className="best-challenge" aria-label={label} title={label}>
+      ▲{Math.round(best.challenge.maxBpm)}
     </span>
   );
 }
@@ -174,6 +176,7 @@ function PatternList<T extends { id: string; name: string }>(props: {
             <span className="pattern-name">{p.name}</span>
             <span className="pattern-meta">
               {props.meta(p)}
+              <BestChallenge scores={props.scores} id={p.id} />
               <BestTier scores={props.scores} id={p.id} />
             </span>
           </li>
@@ -184,7 +187,7 @@ function PatternList<T extends { id: string; name: string }>(props: {
 }
 
 export function StartView(props: Props) {
-  const { config, customPatterns, songs, composedSongs, lookup, scores, onChange, onStart, onEdit, onDelete } = props;
+  const { config, customPatterns, composedSongs, lookup, scores, onChange, onStart, onEdit, onDelete } = props;
   const [error, setError] = useState<string | null>(null);
   const confirm = useConfirm();
   const [bpmText, setBpmText] = useState(String(config.bpm));
@@ -195,10 +198,9 @@ export function StartView(props: Props) {
   const bpmValid = Number.isFinite(bpm) && bpm >= MIN_BPM && bpm <= MAX_BPM;
   const builtIn = RUDIMENTS.find((p) => p.id === config.patternId);
   const custom = customPatterns.find((p) => p.id === config.patternId);
-  const song = songs.find((s) => s.id === config.patternId);
   const composed = composedSongs.find((s) => s.id === config.patternId);
   const composedBuild = composed ? buildSongPattern(composed, lookup) : null;
-  const selected = builtIn ?? custom ?? song?.pattern ?? (composedBuild?.ok ? composedBuild.pattern : undefined);
+  const selected = builtIn ?? custom ?? (composedBuild?.ok ? composedBuild.pattern : undefined);
   const title = selected?.name ?? composed?.name;
 
   const run = (action: () => Promise<void>) => {
@@ -261,19 +263,6 @@ export function StartView(props: Props) {
           empty="Chain rudiments and patterns into a song."
           action={<button onClick={() => props.onEditComposedSong(createSongDraft(), null)}>+ New song</button>}
         />
-        <PatternList
-          title="Imported songs"
-          patterns={songs.map((s) => s.pattern)}
-          selected={config.patternId}
-          scores={scores}
-          onSelect={select}
-          meta={(p) => {
-            const s = songs.find((x) => x.id === p.id);
-            return s ? songMeta(s) : patternMeta(p);
-          }}
-          empty="Import an MP3 to play along with a real song."
-          action={<button onClick={props.onImportSong}>+ Import song</button>}
-        />
       </aside>
 
       <section className="panel session">
@@ -281,14 +270,10 @@ export function StartView(props: Props) {
           <>
             <div className="session-head">
               <div>
-                <p className="eyebrow">{builtIn ? 'Rudiment' : song ? 'Imported song' : composed ? 'My song' : 'My pattern'}</p>
+                <p className="eyebrow">{builtIn ? 'Rudiment' : composed ? 'My song' : 'My pattern'}</p>
                 <h1 className="session-title">{title}</h1>
                 <p className="muted">
-                  {song
-                    ? `${songMeta(song)} · ${song.fileName}`
-                    : composed
-                      ? composedMeta(composed, lookup)
-                      : selected && patternMeta(selected)}
+                  {composed ? composedMeta(composed, lookup) : selected && patternMeta(selected)}
                 </p>
               </div>
               <div className="pattern-actions">
@@ -313,19 +298,6 @@ export function StartView(props: Props) {
                   </>
                 )}
                 {builtIn && <button onClick={() => edit(builtIn, true)}>Use as template</button>}
-                {song && (
-                  <>
-                    <button onClick={() => run(() => props.onAdjustSong(song))}>Adjust</button>
-                    <button
-                      className="danger"
-                      onClick={() =>
-                        confirmDelete(`Delete "${song.name}" and its audio? Its saved runs are kept.`, () => props.onDeleteSong(song))
-                      }
-                    >
-                      Delete
-                    </button>
-                  </>
-                )}
                 {custom && (
                   <>
                     <button onClick={() => edit(custom, false)}>Edit</button>
@@ -349,12 +321,7 @@ export function StartView(props: Props) {
             {composed ? (
               <SongParts song={composed} lookup={lookup} errors={composedBuild?.ok === false ? composedBuild.errors : []} />
             ) : (
-              selected && (
-                <>
-                  {song && <p className="eyebrow">First 2 bars</p>}
-                  <StickingPreview pattern={song ? songExcerpt(song.pattern, 2) : selected} />
-                </>
-              )
+              selected && <StickingPreview pattern={selected} />
             )}
           </>
         ) : (
@@ -363,9 +330,9 @@ export function StartView(props: Props) {
 
         <div className="session-controls">
           <div className="control bpm-control">
-            <span className="control-label">Tempo{song ? ' · set by the song' : ''}</span>
+            <span className="control-label">Tempo</span>
             <div className="bpm-row">
-              <button className="icon" aria-label="Slower" disabled={!!song} onClick={() => setBpm((bpmValid ? bpm : config.bpm) - 5)}>
+              <button className="icon" aria-label="Slower" onClick={() => setBpm((bpmValid ? bpm : config.bpm) - 5)}>
                 −
               </button>
               <input
@@ -373,8 +340,7 @@ export function StartView(props: Props) {
                 type="number"
                 min={MIN_BPM}
                 max={MAX_BPM}
-                value={song ? song.bpm.toFixed(1) : bpmText}
-                disabled={!!song}
+                value={bpmText}
                 aria-label="BPM"
                 onChange={(e) => {
                   setBpmText(e.target.value);
@@ -382,7 +348,7 @@ export function StartView(props: Props) {
                   if (Number.isFinite(v) && v >= MIN_BPM && v <= MAX_BPM) onChange({ ...config, bpm: v });
                 }}
               />
-              <button className="icon" aria-label="Faster" disabled={!!song} onClick={() => setBpm((bpmValid ? bpm : config.bpm) + 5)}>
+              <button className="icon" aria-label="Faster" onClick={() => setBpm((bpmValid ? bpm : config.bpm) + 5)}>
                 +
               </button>
               <span className="bpm-unit">BPM</span>
@@ -391,8 +357,7 @@ export function StartView(props: Props) {
               type="range"
               min={MIN_BPM}
               max={MAX_BPM}
-              value={song ? Math.round(song.bpm) : bpmValid ? bpm : config.bpm}
-              disabled={!!song}
+              value={bpmValid ? bpm : config.bpm}
               aria-label="BPM slider"
               onChange={(e) => setBpm(Number(e.target.value))}
             />
@@ -405,12 +370,11 @@ export function StartView(props: Props) {
                 <button
                   key={m}
                   role="radio"
-                  aria-checked={song ? m === 'fixed' : config.mode === m}
-                  className={(song ? m === 'fixed' : config.mode === m) ? 'active' : ''}
-                  disabled={!!song}
+                  aria-checked={config.mode === m}
+                  className={config.mode === m ? 'active' : ''}
                   onClick={() => onChange({ ...config, mode: m })}
                 >
-                  {m === 'fixed' ? (song || composed ? 'Full song' : 'Fixed · 8 bars') : composed ? 'Endless · loop' : 'Endless'}
+                  {m === 'fixed' ? (composed ? 'Full song' : 'Fixed · 8 bars') : composed ? 'Endless · loop' : 'Endless'}
                 </button>
               ))}
             </div>
@@ -426,14 +390,28 @@ export function StartView(props: Props) {
 
         {error && <p className="error">{error}</p>}
 
-        <button
-          className="primary start-button"
-          data-nav-default
-          disabled={(!bpmValid && !song) || !selected}
-          onClick={() => run(() => onStart({ ...config, bpm }))}
-        >
-          Start
-        </button>
+        <div className="start-buttons">
+          <button
+            className="primary start-button"
+            data-nav-default
+            disabled={!bpmValid || !selected}
+            onClick={() => run(() => onStart({ ...config, bpm }))}
+          >
+            Start
+          </button>
+          <button
+            className="primary start-button"
+            title={
+              composed
+                ? 'Endless: the next part comes once you hold your accuracy, after the last one the tempo goes up'
+                : 'Endless: the tempo goes up while you hold your accuracy'
+            }
+            disabled={!bpmValid || !selected}
+            onClick={() => run(() => onStart({ ...config, bpm, mode: 'challenge' }))}
+          >
+            Challenge
+          </button>
+        </div>
 
         {title && <ScoreHistory entries={scores.get(config.patternId) ?? []} />}
       </section>

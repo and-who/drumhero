@@ -32,6 +32,8 @@ interface Props {
   onSave: (p: Pattern) => Promise<void>;
   onPractice: (p: Pattern) => Promise<void>;
   onCancel: () => void;
+  /** Reports unsaved changes, so every way out (Cancel, header, browser back) asks first. */
+  onDirtyChange: (dirty: boolean) => void;
 }
 
 const tsKey = (ts: [number, number]) => ts.join('/');
@@ -40,7 +42,7 @@ function strokesText(n: number): string {
   return n === 1 ? '1 stroke' : `${n} strokes`;
 }
 
-export function EditorView({ initial, onSave, onPractice, onCancel }: Props) {
+export function EditorView({ initial, onSave, onPractice, onCancel, onDirtyChange }: Props) {
   const [draft, setDraft] = useState(initial);
   const [cursor, setCursor] = useState(0);
   const [sticking, setSticking] = useState('');
@@ -52,6 +54,13 @@ export function EditorView({ initial, onSave, onPractice, onCancel }: Props) {
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const perBar = draft.cells.length / draft.bars;
   const current = draft.cells[cursor] ?? null;
+
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+    // Only on changes of the flag; the callback identity changes with every App render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -200,10 +209,6 @@ export function EditorView({ initial, onSave, onPractice, onCancel }: Props) {
     });
   };
 
-  const cancel = async () => {
-    if (dirty && !(await confirm('Discard unsaved changes?', { confirmLabel: 'Discard', danger: true }))) return;
-    onCancel();
-  };
 
   return (
     <div className="panel panel-wide">
@@ -363,7 +368,7 @@ export function EditorView({ initial, onSave, onPractice, onCancel }: Props) {
         <button disabled={busy} onClick={() => submit(onSave)}>
           Save
         </button>
-        <button disabled={busy} data-nav-back onClick={() => void cancel()}>
+        <button disabled={busy} data-nav-back onClick={onCancel}>
           Cancel
         </button>
       </div>
