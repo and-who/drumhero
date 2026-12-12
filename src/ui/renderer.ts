@@ -107,8 +107,8 @@ const LANE_ENTRY_PX = 40;
 const SIDE_MARGIN = 28;
 const SIDE_GAP = 20;
 /** Height of the combo meter (label row and bar) and of its bar. */
-const COMBO_H = 92;
-const COMBO_BAR_H = 34;
+const COMBO_H = 170;
+const COMBO_BAR_H = 72;
 /** Below this height the tempo panel is not drawn. */
 const TEMPO_MIN_H = 260;
 /** The tempo graph shows this many beats back. */
@@ -209,9 +209,11 @@ export function startRenderer(
     seen: new Set(),
     feedback: { L: null, R: null },
   };
-  // The combo effects outside the canvas (pulsing borders, screen edge) follow `--combo-pulse` in CSS.
+  // The combo effects outside the canvas (pulsing borders, screen edge) follow `--combo-pulse` in CSS,
+  // the controls above the minimap take its width from `--minimap-width`.
   const host = canvas.parentElement;
   let lastPulse = '';
+  let lastMinimapW = '';
 
   const draw = () => {
     if (!running) return;
@@ -230,9 +232,16 @@ export function startRenderer(
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const frame = getFrame() as RenderFrame;
-    const pulse = render(ctx, cssW, cssH, frame, tempo, meters, theme, state).toFixed(3);
+    const out = render(ctx, cssW, cssH, frame, tempo, meters, theme, state);
+    const pulse = out.pulse.toFixed(3);
     if (host && pulse !== lastPulse) host.style.setProperty('--combo-pulse', pulse);
     lastPulse = pulse;
+    const minimapW = out.minimapW === null ? '' : `${Math.round(out.minimapW)}px`;
+    if (host && minimapW !== lastMinimapW) {
+      if (minimapW) host.style.setProperty('--minimap-width', minimapW);
+      else host.style.removeProperty('--minimap-width');
+    }
+    lastMinimapW = minimapW;
   };
   raf = requestAnimationFrame(draw);
 
@@ -251,7 +260,7 @@ function render(
   meters: Meters,
   theme: GameTheme,
   state: RenderState,
-): number {
+): { pulse: number; minimapW: number | null } {
   const { now, leadTimeSec } = f;
   const bpm = Math.round(f.bpm);
   if (tempo.lastBpm !== null && bpm !== tempo.lastBpm && !f.countIn) {
@@ -336,8 +345,8 @@ function render(
   drawStrokeMarks(ctx, f, lanes, yOf, theme);
 
   const windows = f.windows ?? DEFAULT_SETTINGS.windows;
-  drawHandMeter(ctx, meters.hands.L, windows, now, outerL - METER_GAP - METER_W, hitY, meterHalfH, 'L', theme);
-  drawHandMeter(ctx, meters.hands.R, windows, now, outerR + METER_GAP, hitY, meterHalfH, 'R', theme);
+  drawHandMeter(ctx, meters.hands.L, windows, now, lanes, hitY, meterHalfH, 'L', theme);
+  drawHandMeter(ctx, meters.hands.R, windows, now, lanes, hitY, meterHalfH, 'R', theme);
   const sideW = Math.min(MINIMAP_MAX_WIDTH, w - SIDE_MARGIN - outerR - METER_SPACE);
   if (sideW >= MINIMAP_MIN_WIDTH) {
     const sideX = w - SIDE_MARGIN - sideW;
@@ -433,7 +442,7 @@ function render(
     ctx.font = `700 96px ${theme.fontDisplay}`;
     ctx.fillText(!intro && remaining !== null && remaining > 0 ? String(remaining) : 'Get ready', w / 2, h / 2 - 60);
   }
-  return pulse;
+  return { pulse, minimapW: minimapW >= MINIMAP_MIN_WIDTH ? minimapW : null };
 }
 
 /**
@@ -471,16 +480,16 @@ function drawComboMeter(
   ctx.textBaseline = 'bottom';
   ctx.textAlign = 'left';
   ctx.fillStyle = pulse > 0 ? theme.perfect : theme.text;
-  ctx.font = `700 20px ${theme.fontUi}`;
+  ctx.font = `700 26px ${theme.fontUi}`;
   ctx.fillText('COMBO', box.x + 4, labelY);
   if (combo.streak > 0) {
     ctx.textAlign = 'right';
-    ctx.font = `600 14px ${theme.fontUi}`;
+    ctx.font = `600 18px ${theme.fontUi}`;
     const suffix = ' IN A ROW';
-    ctx.fillText(suffix, box.x + box.w - 4, labelY - 3);
+    ctx.fillText(suffix, box.x + box.w - 4, labelY - 4);
     const suffixW = ctx.measureText(suffix).width;
-    ctx.font = `700 40px ${theme.fontDisplay}`;
-    ctx.fillText(String(combo.streak), box.x + box.w - 4 - suffixW - 4, labelY + 4);
+    ctx.font = `700 64px ${theme.fontDisplay}`;
+    ctx.fillText(String(combo.streak), box.x + box.w - 4 - suffixW - 6, labelY + 6);
   }
   ctx.restore();
 }
@@ -834,9 +843,10 @@ function updateMeters(meters: Meters, f: RenderFrame): void {
 }
 
 /**
- * Vertical timing scale next to a lane, centered on the hit line: a late hand moves the marker up,
- * an early hand down (like the stroke marks, which land above or below the note). Being on time
- * makes the marker big and green, and every perfect stroke lights the center up. Drifting away or
+ * Timing scale beside a lane, centered on the hit line: a late hand moves the marker up, an early
+ * hand down (like the stroke marks, which land above or below the note). It follows the lane's
+ * outer edge and perspective, so it is slanted and grows toward the bottom. Being on time makes
+ * the marker big and green, and every perfect stroke lights the center up. Drifting away or
  * missing turns it smaller and redder, on purpose more muted than the green.
  */
 function drawHandMeter(
@@ -844,63 +854,88 @@ function drawHandMeter(
   m: HandMeter,
   windows: TimingWindows,
   now: number,
-  x: number,
+  lanes: Lanes,
   centerY: number,
   halfH: number,
   hand: Hand,
   theme: GameTheme,
 ): void {
   const yOfOffset = (ms: number) => centerY - (Math.max(-windows.missMs, Math.min(windows.missMs, ms)) / windows.missMs) * halfH;
-  const cx = x + METER_W / 2;
+  // Left and right edge of the scale at height y, `inset` px narrower on each side (scaled like the lane).
+  const dir = hand === 'L' ? -1 : 1;
+  const span = (y: number, inset = 0) => {
+    const s = lanes.scale(y);
+    const edge = hand === 'L' ? lanes.x('L', y) : lanes.x('R', y) + lanes.w(y);
+    const inner = edge + dir * (METER_GAP + inset) * s;
+    const outer = edge + dir * (METER_GAP + METER_W - inset) * s;
+    return { left: Math.min(inner, outer), right: Math.max(inner, outer), cx: (inner + outer) / 2, s };
+  };
+  const quad = (y0: number, y1: number, inset: number, r = 0) => {
+    const a = span(y0, inset);
+    const b = span(y1, inset);
+    ctx.beginPath();
+    ctx.moveTo((a.left + a.right) / 2, y0);
+    ctx.arcTo(a.right, y0, b.right, y1, r);
+    ctx.arcTo(b.right, y1, b.left, y1, r);
+    ctx.arcTo(b.left, y1, a.left, y0, r);
+    ctx.arcTo(a.left, y0, a.right, y0, r);
+    ctx.closePath();
+  };
+  const top = centerY - halfH;
+  const bottom = centerY + halfH;
+  const center = span(centerY);
   const active = m.last !== null;
   const score = active ? handMeterScore(m, windows) : 1;
 
   ctx.save();
   // Scale with the good and perfect windows.
   ctx.fillStyle = theme.lane;
-  roundRect(ctx, x, centerY - halfH, METER_W, halfH * 2, METER_W / 2);
+  quad(top, bottom, 0, (METER_W / 2) * span(top).s);
   ctx.fill();
   ctx.strokeStyle = theme.laneBorder;
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.globalAlpha = 0.18;
   ctx.fillStyle = theme.good;
-  ctx.fillRect(x + 2, yOfOffset(windows.goodMs), METER_W - 4, yOfOffset(-windows.goodMs) - yOfOffset(windows.goodMs));
+  quad(yOfOffset(windows.goodMs), yOfOffset(-windows.goodMs), 2);
+  ctx.fill();
   ctx.globalAlpha = 0.35;
   ctx.fillStyle = theme.perfect;
-  ctx.fillRect(x + 2, yOfOffset(windows.perfectMs), METER_W - 4, yOfOffset(-windows.perfectMs) - yOfOffset(windows.perfectMs));
+  quad(yOfOffset(windows.perfectMs), yOfOffset(-windows.perfectMs), 2);
+  ctx.fill();
   ctx.globalAlpha = 1;
   // Center line: on time.
   ctx.strokeStyle = theme.perfect;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(x - 6, centerY);
-  ctx.lineTo(x + METER_W + 6, centerY);
+  ctx.moveTo(center.left - 6, centerY);
+  ctx.lineTo(center.right + 6, centerY);
   ctx.stroke();
 
   // Perfect flash: the center glows green right after a perfect stroke.
   const perfectAge = m.last?.grade === 'perfect' ? now - m.last.at : Infinity;
   if (perfectAge >= 0 && perfectAge < METER_PERFECT_FLASH_SEC) {
     const k = 1 - perfectAge / METER_PERFECT_FLASH_SEC;
-    const r = 24 + 24 * k;
-    const glow = ctx.createRadialGradient(cx, centerY, 0, cx, centerY, r * 2);
+    const r = (24 + 24 * k) * center.s;
+    const glow = ctx.createRadialGradient(center.cx, centerY, 0, center.cx, centerY, r * 2);
     glow.addColorStop(0, theme.perfect);
     glow.addColorStop(1, 'transparent');
     ctx.globalAlpha = 0.6 * k;
     ctx.fillStyle = glow;
-    ctx.fillRect(cx - r * 2, centerY - r * 2, r * 4, r * 4);
+    ctx.fillRect(center.cx - r * 2, centerY - r * 2, r * 4, r * 4);
     ctx.globalAlpha = 1;
   }
 
   // Marker: size and color follow the score; red stays muted.
   const pop = perfectAge < METER_PERFECT_FLASH_SEC ? 1 + 0.35 * (1 - perfectAge / METER_PERFECT_FLASH_SEC) : 1;
-  const r = (7 + 12 * score) * pop;
   const my = yOfOffset(m.offsetMs);
+  const marker = span(my);
+  const r = (7 + 12 * score) * pop * marker.s;
   ctx.globalAlpha = active ? 1 : 0.35;
   ctx.fillStyle = theme.miss;
   ctx.globalAlpha *= 0.3 + 0.4 * (1 - score);
   ctx.beginPath();
-  ctx.arc(cx, my, r, 0, Math.PI * 2);
+  ctx.arc(marker.cx, my, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = (active ? 1 : 0.35) * score;
   ctx.fillStyle = theme.perfect;
@@ -915,15 +950,15 @@ function drawHandMeter(
   ctx.font = `600 12px ${theme.fontUi}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
-  ctx.fillText('LATE', cx, centerY - halfH - 4);
+  ctx.fillText('LATE', span(top).cx, top - 4);
   ctx.textBaseline = 'top';
-  ctx.fillText('EARLY', cx, centerY + halfH + 4);
+  ctx.fillText('EARLY', span(bottom).cx, bottom + 4);
   if (active) {
     const ms = Math.round(m.offsetMs);
     ctx.fillStyle = theme[hand];
     ctx.font = `700 16px ${theme.fontUi}`;
     ctx.textBaseline = 'bottom';
-    ctx.fillText(`${hand} ${ms > 0 ? '+' : ''}${ms} ms`, cx, centerY - halfH - 22);
+    ctx.fillText(`${hand} ${ms > 0 ? '+' : ''}${ms} ms`, span(top).cx, top - 22);
   }
   ctx.restore();
 }

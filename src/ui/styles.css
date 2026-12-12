@@ -1795,10 +1795,17 @@ input.bpm-input {
 }
 
 .game-controls .volume-controls {
-  align-self: flex-start;
   padding: 6px 10px;
   border: 1px solid var(--combo-color);
   border-radius: 10px;
+}
+
+.game-controls .volume-control {
+  flex: 1;
+}
+
+.game-controls .volume-control input[type='range'] {
+  width: 100%;
 }
 
 .game-canvas {
@@ -1821,10 +1828,12 @@ input.bpm-input {
 }
 
 /* Top left, below the BPM: transport buttons, the volume sliders under them. */
+/* Same width as the minimap below (set by the renderer); without a minimap the content decides. */
 .game-controls {
   position: absolute;
   top: 108px;
   left: 28px;
+  width: var(--minimap-width, auto);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1836,7 +1845,9 @@ input.bpm-input {
 }
 
 .game-transport button {
-  min-width: 112px;
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .debug {
@@ -2190,10 +2201,6 @@ input.bpm-input {
 
   .game-controls {
     left: 16px;
-  }
-
-  .game-transport button {
-    min-width: 0;
   }
 }
 

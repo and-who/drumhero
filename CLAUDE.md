@@ -10,6 +10,8 @@ Browser game for practicing drum rudiments (Guitar-Hero style). Vite + React 19 
 
 Run `npm test` and `npm run typecheck` after changes.
 
+Always stop any dev server you started (`npm run dev`, `vite preview`, …) once you're done with it. A leftover Vite process blocks the user's own `npm run dev` ("Found another Vite dev process for this project").
+
 ## Layout
 
 Three layers; interfaces between them are in `src/core/contracts.ts`, data types in `src/core/model.ts`.
