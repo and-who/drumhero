@@ -196,6 +196,8 @@ export interface RunSummary {
   timing: { L: HandTiming; R: HandTiming };
   /** Null with too few strokes; missing in runs saved before tempo measurement. */
   tempo?: TempoSummary | null;
+  /** Longest run of perfect strokes in a row (max combo); missing in runs saved before it was measured. */
+  maxStreak?: number;
 }
 
 /** Accuracy of one bar of a run, for the result timeline. */

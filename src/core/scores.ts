@@ -1,4 +1,5 @@
 import type { ChallengePass } from './challenge';
+import { maxStreak } from './summary';
 import type { ChallengeResult, Grade, Judgement, RunMode, RunRecord, RunSummary, Tier } from './model';
 
 /** The part of a run needed for highscores and the score history (no hits or judgements). */
@@ -10,6 +11,8 @@ export interface ScoreEntry {
   mode: RunMode;
   startBpm: number;
   endBpm: number;
+  /** Longest run of perfect strokes in a row (max combo). */
+  maxStreak: number;
   /** Challenge runs: highest level passed. */
   challenge?: ChallengeResult;
   /**
@@ -34,6 +37,8 @@ export function toScoreEntry(r: RunRecord): ScoreEntry {
     mode: r.mode,
     startBpm: r.startBpm,
     endBpm: r.endBpm,
+    // Runs saved before the max combo was measured get it from their judgements.
+    maxStreak: r.summary.maxStreak ?? maxStreak(r.judgements),
     ...(r.challenge ? { challenge: r.challenge } : {}),
   };
 }
@@ -114,6 +119,13 @@ export function attempts(entries: readonly ScoreEntry[]): ScoreEntry[] {
 export function highscore(entries: readonly ScoreEntry[]): ScoreEntry | null {
   let best: ScoreEntry | null = null;
   for (const e of attempts(entries)) if (!best || e.accuracy > best.accuracy) best = e;
+  return best;
+}
+
+/** The attempt with the longest combo; on a tie the earliest one. Null without attempts or if none had a perfect stroke. */
+export function maxComboHighscore(entries: readonly ScoreEntry[]): ScoreEntry | null {
+  let best: ScoreEntry | null = null;
+  for (const e of attempts(entries)) if (e.maxStreak > (best?.maxStreak ?? 0)) best = e;
   return best;
 }
 

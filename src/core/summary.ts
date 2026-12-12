@@ -3,7 +3,7 @@ import type { BarStats, Grade, Hand, HandTiming, Judgement, RunSummary, Schedule
 
 const WEIGHTS: Record<Grade, number> = { perfect: 100, good: 70, miss: 0 };
 
-/** Weighted accuracy over all notes (unjudged notes count as 0), tier, counts, per-hand timing and played tempo. */
+/** Weighted accuracy over all notes (unjudged notes count as 0), tier, counts, per-hand timing, played tempo and max combo. */
 export function summarize(judgements: readonly Judgement[], notes: readonly ScheduledNote[]): RunSummary {
   const counts: Record<Grade, number> = { perfect: 0, good: 0, miss: 0 };
   const offsets: Record<Hand, number[]> = { L: [], R: [] };
@@ -29,7 +29,19 @@ export function summarize(judgements: readonly Judgement[], notes: readonly Sche
     tier: tierFor(accuracy),
     timing: { L: handTiming(offsets.L), R: handTiming(offsets.R) },
     tempo: summarizeTempo(timingPoints),
+    maxStreak: maxStreak(judgements),
   };
+}
+
+/** Longest run of perfect strokes in a row, in the order the judgements were made (as the combo meter counts). */
+export function maxStreak(judgements: readonly Judgement[]): number {
+  let best = 0;
+  let streak = 0;
+  for (const j of judgements) {
+    streak = j.grade === 'perfect' ? streak + 1 : 0;
+    best = Math.max(best, streak);
+  }
+  return best;
 }
 
 /** Weighted accuracy 0..100 of `totalNotes` notes from their judgements (unjudged notes count as 0). */

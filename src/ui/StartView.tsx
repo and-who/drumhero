@@ -94,7 +94,7 @@ function SongParts({ song, lookup, errors }: { song: ComposedSong; lookup: Patte
             return (
               <li key={i}>
                 <span className="pattern-name">Solo</span>
-                <span className="pattern-meta">1 bar · not judged</span>
+                <span className="pattern-meta">× {part.repeats} · 1 bar · not judged</span>
               </li>
             );
           }

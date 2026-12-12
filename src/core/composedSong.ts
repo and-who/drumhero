@@ -42,15 +42,10 @@ export function isSoloPart(part: Pick<SongPart, 'patternId'>): boolean {
 /** Name of a solo part, in markers and announcements. */
 export const SOLO_NAME = 'Solo';
 
-/**
- * Appends a pattern. If the last part already plays it, that part gets one more repeat instead.
- * A solo is always one bar, so a solo right after a solo is not added.
- */
+/** Appends a pattern (or a solo). If the last part already plays it, that part gets one more repeat instead. */
 export function addPart(draft: SongDraft, patternId: string): SongDraft {
   const last = draft.parts[draft.parts.length - 1];
-  if (patternId === SOLO_PART_ID) {
-    if (last && isSoloPart(last)) return draft;
-  } else if (last?.patternId === patternId && last.repeats < MAX_REPEATS) {
+  if (last?.patternId === patternId && last.repeats < MAX_REPEATS) {
     return setRepeats(draft, draft.parts.length - 1, last.repeats + 1);
   }
   if (draft.parts.length >= MAX_PARTS) return draft;
@@ -71,10 +66,9 @@ export function movePart(draft: SongDraft, index: number, delta: number): SongDr
   return { ...draft, parts };
 }
 
-/** Sets how often a part is played, clamped to 1..MAX_REPEATS. A solo is always played once. */
+/** Sets how often a part is played, clamped to 1..MAX_REPEATS. */
 export function setRepeats(draft: SongDraft, index: number, repeats: number): SongDraft {
   if (index < 0 || index >= draft.parts.length || !Number.isFinite(repeats)) return draft;
-  if (isSoloPart(draft.parts[index])) return draft;
   const parts = draft.parts.slice();
   parts[index] = { ...parts[index], repeats: clampRepeats(repeats) };
   return { ...draft, parts };
@@ -104,10 +98,7 @@ export function validateComposedSong(v: unknown): string[] {
     if (typeof r !== 'number' || !Number.isInteger(r) || r < 1 || r > MAX_REPEATS) {
       errors.push(`Repeats must be 1 to ${MAX_REPEATS}.`);
     }
-    if (part.patternId === SOLO_PART_ID) {
-      solos++;
-      if (r !== 1) errors.push('A solo is played once.');
-    }
+    if (part.patternId === SOLO_PART_ID) solos++;
   }
   if (s.parts.length > 0 && solos === s.parts.length) errors.push('A song needs at least one pattern besides solos.');
   return [...new Set(errors)];
@@ -161,7 +152,7 @@ export function buildSongPattern(
 
   const solo = soloPattern(timeSignature);
   const byPart = new Map(resolved.map((r) => [r.part, r]));
-  const parts = song.parts.map((part, i) => (isSoloPart(part) ? { pattern: solo, repeats: 1 } : byPart.get(i)!));
+  const parts = song.parts.map((part, i) => (isSoloPart(part) ? { pattern: solo, repeats: part.repeats } : byPart.get(i)!));
   const notes: PatternNote[] = [];
   const sections: PatternSection[] = [];
   let offset = 0;
@@ -190,7 +181,7 @@ export function buildSongPattern(
 }
 
 /** The pattern a solo part plays: one empty bar in the song's time signature. */
-function soloPattern(timeSignature: [number, number]): Pattern {
+export function soloPattern(timeSignature: [number, number]): Pattern {
   return {
     formatVersion: 1,
     id: SOLO_PART_ID,

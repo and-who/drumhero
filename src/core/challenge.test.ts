@@ -57,16 +57,17 @@ describe('Challenge', () => {
     play(c, 0, [95, 92]); // decided after bar 1
     const first = 1 + 1 + ANNOUNCE_BARS;
     expect(level(c, first - 1)).toEqual([0, 80]);
-    expect(c.plan(first)).toMatchObject({ stage: 1, bpm: 80, startBar: first, name: 'Single Paradiddle' });
+    expect(c.plan(first).name).toBe('Solo');
+    expect(c.plan(first + 1)).toMatchObject({ stage: 1, bpm: 80, startBar: first + 1, name: 'Single Paradiddle' });
   });
 
   it('starts over faster after the last stage, and speeds up directly with a single stage', () => {
     const c = new Challenge([single, paradiddle], 80, settings);
     let bar = play(c, 0, [95, 95]);
-    bar = play(c, bar, [null, null, 100, 100]); // bars 2-3 still stage 0 (announced), then stage 1
+    bar = play(c, bar, [null, null, null, 100, 100]); // bars 2-3 still stage 0 (announced), bar 4 solo, then stage 1
     expect(level(c, bar - 1)).toEqual([1, 80]);
-    bar = play(c, bar, [100, 100, 100]);
-    expect(level(c, bar + ANNOUNCE_BARS)).toEqual([0, 85]);
+    expect(c.plan(bar + ANNOUNCE_BARS)).toMatchObject({ name: 'Solo', bpm: 80 });
+    expect(level(c, bar + ANNOUNCE_BARS + 1)).toEqual([0, 85]);
 
     const one = new Challenge([single], 80, settings);
     play(one, 0, [95, 95]);
@@ -78,7 +79,7 @@ describe('Challenge', () => {
     const bar = play(c, 0, [85, 10, 0, 0, 88, 60, 89]);
     expect(level(c, bar)).toEqual([0, 80]);
     play(c, bar, [95, 91]); // the last bars count
-    expect(level(c, bar + 2 + ANNOUNCE_BARS)).toEqual([1, 80]);
+    expect(level(c, bar + 2 + ANNOUNCE_BARS + 1)).toEqual([1, 80]); // after the solo bar
   });
 
   it('ignores bars played while a change is pending and bars of an older level', () => {
@@ -115,8 +116,8 @@ describe('Challenge', () => {
     expect(c.result()).toBeNull(); // played, not passed
     let bar = play(c, 1, [95, 95, null, null]); // stage 0 passed with bars 1-2
     expect(c.result()).toMatchObject({ stages: 2, maxStage: 0, maxBpm: 80 });
-    bar = play(c, bar, [95, 95, null, null]); // stage 1 passed
-    bar = play(c, bar, [100]); // stage 0 at 85 BPM, played only
+    bar = play(c, bar, [null, 95, 95, null, null]); // solo, then stage 1 passed
+    bar = play(c, bar, [null, 100]); // solo, then stage 0 at 85 BPM, played only
     expect(c.result()).toEqual({
       stages: 2,
       maxStage: 1,
@@ -187,52 +188,41 @@ describe('Challenge.shiftTempo', () => {
   });
 });
 
-describe('solo stages', () => {
+describe('solos', () => {
   const song = buildSongPattern(
     {
       id: 'composed-s',
       name: 'S',
       parts: [
-        { patternId: 'single-stroke-roll', repeats: 1 },
+        { patternId: single.id, repeats: 1 },
         { patternId: SOLO_PART_ID, repeats: 1 },
-        { patternId: 'single-paradiddle', repeats: 1 },
+        { patternId: paradiddle.id, repeats: 1 },
       ],
     },
     (id) => RUDIMENTS.find((p) => p.id === id),
   );
   if (!song.ok) throw new Error('song');
-  const stages = challengeStages(song.pattern);
 
-  it('makes a solo its own one-bar stage without notes', () => {
-    expect(stages.map((s) => [s.id, s.name, s.lengthBeats, s.notes.length])).toEqual([
-      ['single-stroke-roll', 'Single Stroke Roll', 4, 16],
-      [SOLO_PART_ID, 'Solo', 4, 0],
-      ['single-paradiddle', 'Single Paradiddle', 4, 16],
-    ]);
+  it('leaves the solos of a song out of the stages', () => {
+    expect(challengeStages(song.pattern).map((s) => s.id)).toEqual([single.id, paradiddle.id]);
   });
 
-  it('moves on right after the solo bar, without passing it', () => {
-    const c = new Challenge(stages, 80, settings);
+  it('leads every change of stage in with one solo bar on the old level, without passing it', () => {
+    const c = new Challenge([single, paradiddle], 80, settings);
     play(c, 0, [95, 92]); // stage 0 passed after bar 1
     const solo = 1 + 1 + ANNOUNCE_BARS;
-    expect(c.plan(solo)).toMatchObject({ stage: 1, startBar: solo, name: 'Solo' });
-    // The next level is already decided when the solo starts.
-    expect(c.plan(solo + 1)).toMatchObject({ stage: 2, bpm: 80, startBar: solo + 1 });
+    const plan = c.plan(solo);
+    expect(plan).toMatchObject({ stage: 0, bpm: 80, startBar: solo, name: 'Solo' });
+    expect(plan.pattern).toMatchObject({ id: SOLO_PART_ID, lengthBeats: 4, notes: [] });
+    expect(c.plan(solo + 1)).toMatchObject({ stage: 1, bpm: 80, startBar: solo + 1 });
     expect(c.barPlayed(solo, null)).toBeNull();
-    expect(c.result()).toMatchObject({ maxStage: 0, maxBpm: 80, patterns: [{ patternId: 'single-stroke-roll', maxBpm: 80 }] });
+    expect(c.result()).toMatchObject({ maxStage: 0, maxBpm: 80, patterns: [{ patternId: single.id, maxBpm: 80 }] });
   });
 
-  it('moves on from a solo the challenge starts with', () => {
-    const c = new Challenge([stages[1], stages[0]], 80, settings);
-    expect(c.plan(0).stage).toBe(0);
-    expect(c.plan(1)).toMatchObject({ stage: 1, bpm: 80, startBar: 1 });
-  });
-
-  it('goes faster after a solo that is the last stage', () => {
-    const c = new Challenge([stages[0], stages[1]], 80, settings);
-    play(c, 0, [95, 92]);
-    const solo = 1 + 1 + ANNOUNCE_BARS;
-    expect(c.plan(solo).stage).toBe(1);
-    expect(c.plan(solo + 1)).toMatchObject({ stage: 0, bpm: 85 });
+  it('adds no solo when only the tempo changes', () => {
+    const c = new Challenge([single, paradiddle], 80, settings);
+    play(c, 0, [95]);
+    c.shiftTempo(5);
+    expect(c.plan(2)).toMatchObject({ stage: 0, bpm: 85, pattern: single });
   });
 });

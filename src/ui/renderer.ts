@@ -1,6 +1,6 @@
 // Canvas renderer for the game view. Runs on requestAnimationFrame, reads a GameFrame snapshot
 // each frame and never touches React.
-import { comboIntensity, emptyCombo, notePhase, updateCombo, type Combo } from '../core/combo';
+import { approachHeat, comboIntensity, emptyCombo, notePhase, streakHeat, updateCombo, type Combo } from '../core/combo';
 import type { GameFrame } from '../core/contracts';
 import { emptyHandMeter, handMeterScore, updateHandMeter, type HandMeter } from '../core/handMeter';
 import { windowsOf } from '../core/profiles';
@@ -151,6 +151,18 @@ interface Meters {
   seen: Set<number>;
   /** Latest judgement per lane and the frame time it appeared, for the feedback text. */
   feedback: Record<Hand, { judgement: Judgement; at: number } | null>;
+  streakFx: StreakFx;
+}
+
+/** Shown state of the streak effect on the combo label and number (see `streakHeat` in core/combo.ts). */
+interface StreakFx {
+  /** Smoothed heat 0..1. */
+  heat: number;
+  /** Streak at the last update and the frame time of that update (null before the first one). */
+  streak: number;
+  at: number | null;
+  /** Frame time the streak last grew, for the pop of the number. */
+  grewAt: number;
 }
 
 /** Lane geometry at a height y (CSS px); see LANE_HIT_W. */
@@ -232,6 +244,7 @@ export function startRenderer(
     tempo: emptyTempoTrack(),
     seen: new Set(),
     feedback: { L: null, R: null },
+    streakFx: { heat: 0, streak: 0, at: null, grewAt: -Infinity },
   };
   // The combo effects outside the canvas (pulsing borders, screen edge) follow `--combo-pulse` in CSS,
   // the controls above the minimap take its width from `--minimap-width`, the tempo buttons sit
@@ -314,6 +327,7 @@ function render(
   const outerR = lanes.x('R', h) + lanes.w(h);
   const yOf = (t: number) => lanes.yAt(t - now);
   updateMeters(meters, f);
+  if (meters.combo) updateStreakFx(meters.streakFx, meters.combo, now);
   const pulse = comboPulse(meters.combo, f);
 
   // Horizon band behind the hit line
@@ -382,7 +396,7 @@ function render(
   if (sideW >= MINIMAP_MIN_WIDTH) {
     const sideX = w - SIDE_MARGIN - sideW;
     const bottom = h - 24;
-    if (meters.combo) drawComboMeter(ctx, meters.combo, pulse, { x: sideX, y: bottom - COMBO_H, w: sideW, h: COMBO_H }, theme);
+    if (meters.combo) drawComboMeter(ctx, meters.combo, meters.streakFx, now, pulse, { x: sideX, y: bottom - COMBO_H, w: sideW, h: COMBO_H }, theme);
     const tempoBottom = meters.combo ? bottom - COMBO_H - SIDE_GAP : bottom;
     if (tempoBottom - SIDE_TOP >= TEMPO_MIN_H) {
       drawTempoPanel(ctx, meters.tempo, f, { x: sideX, y: SIDE_TOP, w: sideW, h: tempoBottom - SIDE_TOP }, theme);
@@ -498,10 +512,27 @@ function comboPulse(combo: Combo | null, f: RenderFrame): number {
   return comboIntensity(combo, playing ? notePhase(f.visibleNotes, f.now) : 1);
 }
 
-/** Combo level as a horizontal bar filling from the left, with the current run of perfect strokes above it. */
+/** Seconds the in-a-row number pops after each perfect stroke. */
+const STREAK_POP_SEC = 0.12;
+
+/** Moves the shown streak heat toward the current streak and notes when the streak grew. */
+function updateStreakFx(fx: StreakFx, combo: Combo, now: number): void {
+  fx.heat = approachHeat(fx.heat, streakHeat(combo.streak), fx.at === null ? 0 : now - fx.at);
+  if (combo.streak > fx.streak) fx.grewAt = now;
+  fx.streak = combo.streak;
+  fx.at = now;
+}
+
+/**
+ * Combo level as a horizontal bar filling from the left, with the current run of perfect strokes and
+ * the run's max combo above it. The label and the number heat up with the streak: they grow, glow
+ * and turn to the perfect color, the number pops on every perfect stroke and trembles on long streaks.
+ */
 function drawComboMeter(
   ctx: CanvasRenderingContext2D,
   combo: Combo,
+  fx: StreakFx,
+  now: number,
   pulse: number,
   box: { x: number; y: number; w: number; h: number },
   theme: GameTheme,
@@ -519,20 +550,67 @@ function drawComboMeter(
     ctx.fill();
     ctx.shadowBlur = 0;
   }
+  const heat = fx.heat;
+  const popAge = now - fx.grewAt;
+  const pop = popAge >= 0 ? Math.exp(-popAge / STREAK_POP_SEC) : 0;
+  // Above 70 % heat the number starts to tremble, up to 2 px at full heat.
+  const shake = Math.max(0, (heat - 0.7) / 0.3) * 2;
   const labelY = barY - 10;
+  const base = pulse > 0 ? theme.perfect : theme.text;
   ctx.textBaseline = 'bottom';
   ctx.textAlign = 'left';
-  ctx.fillStyle = pulse > 0 ? theme.perfect : theme.text;
+  ctx.fillStyle = theme.text;
+  ctx.font = `600 18px ${theme.fontUi}`;
+  ctx.fillText(`MAX ${combo.maxStreak}`, box.x + 4, labelY - 34);
   ctx.font = `700 26px ${theme.fontUi}`;
-  ctx.fillText('COMBO', box.x + 4, labelY);
-  if (combo.streak > 0) {
-    ctx.textAlign = 'right';
-    ctx.font = `600 18px ${theme.fontUi}`;
-    const suffix = ' IN A ROW';
-    ctx.fillText(suffix, box.x + box.w - 4, labelY - 4);
-    const suffixW = ctx.measureText(suffix).width;
-    ctx.font = `700 64px ${theme.fontDisplay}`;
-    ctx.fillText(String(combo.streak), box.x + box.w - 4 - suffixW - 6, labelY + 6);
+  drawHeatedText(ctx, 'COMBO', box.x + 4, labelY, 1 + 0.15 * heat + 0.05 * pop * heat, heat, pop, base, theme);
+  ctx.textAlign = 'right';
+  ctx.font = `600 18px ${theme.fontUi}`;
+  const suffix = ' IN A ROW';
+  drawHeatedText(ctx, suffix, box.x + box.w - 4, labelY - 4, 1, heat, 0, base, theme);
+  const suffixW = ctx.measureText(suffix).width;
+  ctx.font = `700 64px ${theme.fontDisplay}`;
+  const jitter = shake * Math.sin(now * 53);
+  drawHeatedText(
+    ctx,
+    String(combo.streak),
+    box.x + box.w - 4 - suffixW - 6 + jitter,
+    labelY + 6 + shake * Math.cos(now * 41),
+    1 + 0.3 * heat + pop * (0.06 + 0.12 * heat),
+    heat,
+    pop,
+    base,
+    theme,
+  );
+  ctx.restore();
+}
+
+/**
+ * Text scaled by `scale` around its anchor (the current align and baseline), in `base` color with the
+ * perfect color and its glow laid over it as strong as `heat`; `pop` adds a flash of extra glow.
+ */
+function drawHeatedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  scale: number,
+  heat: number,
+  pop: number,
+  base: string,
+  theme: GameTheme,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = base;
+  ctx.fillText(text, 0, 0);
+  if (heat > 0.01) {
+    ctx.globalAlpha = Math.min(1, heat * 1.5);
+    ctx.fillStyle = theme.perfect;
+    ctx.shadowColor = theme.perfect;
+    ctx.shadowBlur = theme.glow + 30 * heat + 16 * pop * heat;
+    ctx.fillText(text, 0, 0);
   }
   ctx.restore();
 }

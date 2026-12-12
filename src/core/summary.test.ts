@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barStats, betterTier, bpmTier, suggestBpm, summarize } from './summary';
+import { barStats, betterTier, bpmTier, maxStreak, suggestBpm, summarize } from './summary';
 import { DEFAULT_SETTINGS, type Grade, type Judgement, type ScheduledNote } from './model';
 
 const notes: ScheduledNote[] = Array.from({ length: 10 }, (_, index) => ({
@@ -18,6 +18,7 @@ describe('summarize', () => {
     expect(s.totalNotes).toBe(10);
     expect(s.accuracy).toBeCloseTo(87);
     expect(s.tier).toBe('B');
+    expect(s.maxStreak).toBe(8);
     expect(s.counts).toEqual({ perfect: 8, good: 1, miss: 1 });
   });
 
@@ -54,6 +55,14 @@ describe('summarize', () => {
     const at = (acc: number) => suggestBpm({ ...summarize([], notes), accuracy: acc }, 100, DEFAULT_SETTINGS);
     expect(at(90)).toBe(105);
     expect(at(89.9)).toBeNull();
+  });
+});
+
+describe('maxStreak', () => {
+  it('is the longest run of perfect strokes in judging order', () => {
+    expect(maxStreak([])).toBe(0);
+    expect(maxStreak([j(0, 'perfect', 0), j(1, 'good', 30), j(2, 'perfect', 0), j(3, 'perfect', 0), j(4, 'miss', null)])).toBe(2);
+    expect(maxStreak([j(0, 'miss', null), j(1, 'good', 30)])).toBe(0);
   });
 });
 

@@ -132,8 +132,35 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
     </span>
   );
 
-  const last = draft.parts[draft.parts.length - 1];
-  const soloAfterSolo = last !== undefined && isSoloPart(last);
+  const repeatsControl = (i: number, repeats: number) => (
+    <span className="part-repeats">
+      <button
+        className="icon"
+        aria-label="Fewer repeats"
+        disabled={repeats <= 1}
+        onClick={() => update(setRepeats(draft, i, repeats - 1))}
+      >
+        −
+      </button>
+      <input
+        type="number"
+        min={1}
+        max={MAX_REPEATS}
+        value={repeats}
+        aria-label={`Repeats of part ${i + 1}`}
+        onChange={(e) => update(setRepeats(draft, i, Number(e.target.value)))}
+      />
+      <button
+        className="icon"
+        aria-label="More repeats"
+        disabled={repeats >= MAX_REPEATS}
+        onClick={() => update(setRepeats(draft, i, repeats + 1))}
+      >
+        +
+      </button>
+      <span className="muted small">×</span>
+    </span>
+  );
 
   return (
     <div className="panel panel-wide">
@@ -162,8 +189,7 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
               <li>
                 <button
                   className="palette-item"
-                  disabled={soloAfterSolo}
-                  title={soloAfterSolo ? 'A solo is one bar, add a pattern first' : 'Add a solo bar to the song'}
+                  title="Add a solo bar to the song"
                   onClick={() => update(addPart(draft, SOLO_PART_ID))}
                 >
                   <span className="pattern-name">+ Solo</span>
@@ -189,9 +215,9 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
                       <span className="part-index">{i + 1}</span>
                       <span className="part-info">
                         <span className="pattern-name">Solo</span>
-                        <span className="pattern-meta">1 bar · play freely, not judged</span>
+                        <span className="pattern-meta">{barsText(part.repeats)} · play freely, not judged</span>
                       </span>
-                      <span className="part-repeats" />
+                      {repeatsControl(i, part.repeats)}
                       {partActions(i)}
                     </li>
                   );
@@ -206,33 +232,7 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
                         {p ? `${patternMeta(p)} · ${barsText(partBars(p, part.repeats))}` : 'This pattern was deleted.'}
                       </span>
                     </span>
-                    <span className="part-repeats">
-                      <button
-                        className="icon"
-                        aria-label="Fewer repeats"
-                        disabled={part.repeats <= 1}
-                        onClick={() => update(setRepeats(draft, i, part.repeats - 1))}
-                      >
-                        −
-                      </button>
-                      <input
-                        type="number"
-                        min={1}
-                        max={MAX_REPEATS}
-                        value={part.repeats}
-                        aria-label={`Repeats of part ${i + 1}`}
-                        onChange={(e) => update(setRepeats(draft, i, Number(e.target.value)))}
-                      />
-                      <button
-                        className="icon"
-                        aria-label="More repeats"
-                        disabled={part.repeats >= MAX_REPEATS}
-                        onClick={() => update(setRepeats(draft, i, part.repeats + 1))}
-                      >
-                        +
-                      </button>
-                      <span className="muted small">×</span>
-                    </span>
+                    {repeatsControl(i, part.repeats)}
                     {partActions(i)}
                   </li>
                 );

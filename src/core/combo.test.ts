@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  approachHeat,
   comboDrone,
   comboEcho,
   comboGuideVolume,
@@ -7,6 +8,7 @@ import {
   comboReverb,
   emptyCombo,
   notePhase,
+  streakHeat,
   updateCombo,
   updateFullBars,
   type Combo,
@@ -17,7 +19,7 @@ const play = (grades: Grade[], from: Combo = emptyCombo()) => grades.reduce(upda
 
 describe('combo', () => {
   it('starts empty and without effects', () => {
-    expect(emptyCombo()).toEqual({ level: 0, streak: 0 });
+    expect(emptyCombo()).toEqual({ level: 0, streak: 0, maxStreak: 0 });
     expect(comboIntensity(emptyCombo(), 0)).toBe(0);
   });
 
@@ -34,6 +36,28 @@ describe('combo', () => {
     expect(after.level).toBeLessThan(before.level);
     expect(after.level).toBeGreaterThan(before.level - 0.05);
     expect(after.streak).toBe(0);
+  });
+
+  it('keeps the longest streak of the run as max combo', () => {
+    const c = play(['perfect', 'perfect', 'perfect', 'miss', 'perfect', 'good', 'perfect', 'perfect']);
+    expect(c.streak).toBe(2);
+    expect(c.maxStreak).toBe(3);
+  });
+
+  it('heats the streak effect up with the streak and drops it on a break', () => {
+    expect(streakHeat(0)).toBe(0);
+    expect(streakHeat(1)).toBeGreaterThan(0);
+    expect(streakHeat(10)).toBeGreaterThan(streakHeat(5));
+    expect(streakHeat(200)).toBeLessThanOrEqual(1);
+    expect(streakHeat(200)).toBeGreaterThan(0.99);
+  });
+
+  it('shows the heat rising fast and fading out slower', () => {
+    const up = approachHeat(0, 1, 0.1);
+    const down = 1 - approachHeat(1, 0, 0.1);
+    expect(up).toBeGreaterThan(down);
+    expect(approachHeat(1, 0, 5)).toBeLessThan(0.001);
+    expect(approachHeat(0.4, 0.4, 1)).toBeCloseTo(0.4);
   });
 
   it('drops hard on a miss, but never below 0', () => {
@@ -84,12 +108,12 @@ describe('combo', () => {
 describe('comboReverb', () => {
   it('stays dry below the effect threshold', () => {
     expect(comboReverb(emptyCombo())).toBe(0);
-    expect(comboReverb({ level: 0.05, streak: 1 })).toBe(0);
+    expect(comboReverb({ level: 0.05, streak: 1, maxStreak: 0 })).toBe(0);
   });
 
   it('grows with the level up to its maximum at a full meter', () => {
-    const half = comboReverb({ level: 0.5, streak: 10 });
-    const full = comboReverb({ level: 1, streak: 20 });
+    const half = comboReverb({ level: 0.5, streak: 10, maxStreak: 0 });
+    const full = comboReverb({ level: 1, streak: 20, maxStreak: 0 });
     expect(half).toBeGreaterThan(0);
     expect(full).toBeGreaterThan(half);
     expect(full).toBeCloseTo(0.6);
@@ -107,17 +131,17 @@ describe('comboDrone', () => {
   });
 
   it('adds voices one by one as the combo rises', () => {
-    const playing = (level: number) => comboDrone({ level, streak: 0 }).voices.filter((v) => v > 0).length;
+    const playing = (level: number) => comboDrone({ level, streak: 0, maxStreak: 0 }).voices.filter((v) => v > 0).length;
     expect(playing(0.2)).toBe(1);
     expect(playing(0.45)).toBe(2);
     expect(playing(0.7)).toBe(3);
-    expect(comboDrone({ level: 1, streak: 20 })).toEqual({ voices: [1, 1, 1, 1], brightness: 1, pluck: 1, third: 0 });
+    expect(comboDrone({ level: 1, streak: 20, maxStreak: 0 })).toEqual({ voices: [1, 1, 1, 1], brightness: 1, pluck: 1, third: 0 });
   });
 
   it('adds the plucked tone as a second stage at a high combo', () => {
-    expect(comboDrone({ level: 0.6, streak: 12 }).pluck).toBe(0);
-    expect(comboDrone({ level: 0.75, streak: 15 }).pluck).toBeGreaterThan(0);
-    expect(comboDrone({ level: 0.9, streak: 18 }).pluck).toBe(1);
+    expect(comboDrone({ level: 0.6, streak: 12, maxStreak: 0 }).pluck).toBe(0);
+    expect(comboDrone({ level: 0.75, streak: 15, maxStreak: 0 }).pluck).toBeGreaterThan(0);
+    expect(comboDrone({ level: 0.9, streak: 18, maxStreak: 0 }).pluck).toBe(1);
   });
 
   it('adds the held third as a third stage after two bars at a full meter', () => {
@@ -146,7 +170,7 @@ describe('comboDrone', () => {
 describe('comboEcho', () => {
   it('echoes the strokes only at a full meter', () => {
     expect(comboEcho(emptyCombo())).toBe(0);
-    expect(comboEcho({ level: 0.95, streak: 19 })).toBe(0);
+    expect(comboEcho({ level: 0.95, streak: 19, maxStreak: 0 })).toBe(0);
     const full = play(Array(20).fill('perfect'));
     expect(comboEcho(full)).toBeGreaterThan(0);
     expect(comboEcho(full)).toBeLessThan(0.2);

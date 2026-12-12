@@ -162,10 +162,10 @@ describe('draftToSong and validation', () => {
 describe('solo parts', () => {
   const solo = { patternId: SOLO_PART_ID, repeats: 1 };
 
-  it('adds a solo once, never two in a row, and keeps it at one play', () => {
+  it('repeats a solo like any other part', () => {
     const d = withParts(single.id, SOLO_PART_ID, SOLO_PART_ID, paradiddle.id);
-    expect(d.parts).toEqual([{ patternId: single.id, repeats: 1 }, solo, { patternId: paradiddle.id, repeats: 1 }]);
-    expect(setRepeats(d, 1, 3).parts[1].repeats).toBe(1);
+    expect(d.parts).toEqual([{ patternId: single.id, repeats: 1 }, { ...solo, repeats: 2 }, { patternId: paradiddle.id, repeats: 1 }]);
+    expect(setRepeats(d, 1, 3).parts[1].repeats).toBe(3);
   });
 
   it('plays one empty bar in the song\'s time signature, marked as a part', () => {
@@ -194,8 +194,15 @@ describe('solo parts', () => {
     if (!r.ok) expect(r.errors.join(' ')).toContain('Part 3:');
   });
 
-  it('rejects a stored solo played more than once', () => {
-    expect(validateComposedSong(song([{ patternId: single.id, repeats: 1 }, { ...solo, repeats: 2 }]))).toContain('A solo is played once.');
+  it('plays a repeated solo bar by bar', () => {
+    expect(validateComposedSong(song([{ patternId: single.id, repeats: 1 }, { ...solo, repeats: 2 }]))).toEqual([]);
+    const p = build([{ patternId: waltz.id, repeats: 1 }, { ...solo, repeats: 2 }]);
+    expect(p.lengthBeats).toBe(9);
+    expect(p.sections?.map((s) => [s.at, s.patternId, s.repeat])).toEqual([
+      [0, waltz.id, 0],
+      [3, SOLO_PART_ID, 0],
+      [6, SOLO_PART_ID, 1],
+    ]);
   });
 
   it('tells the sequencer which bars are solos', () => {

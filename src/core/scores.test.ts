@@ -7,6 +7,7 @@ import {
   challengeHighscore,
   challengeLevelText,
   highscore,
+  maxComboHighscore,
   migrateRun,
   passHighscores,
   recentScores,
@@ -26,6 +27,33 @@ const run = (id: string, patternId: string, startedAt: string, accuracy: number)
   hits: [],
   judgements: [],
   summary: { ...summarize([], []), accuracy },
+});
+
+describe('max combo', () => {
+  const withStreak = (r: RunRecord, maxStreak: number): RunRecord => ({ ...r, summary: { ...r.summary, maxStreak } });
+
+  it('is the attempt with the longest combo, the earliest on a tie', () => {
+    const book = buildScoreBook([
+      withStreak(run('a', 'p1', '2026-01-01T00:00:00Z', 90), 12),
+      withStreak(run('b', 'p1', '2026-01-02T00:00:00Z', 70), 30),
+      withStreak(run('c', 'p1', '2026-01-03T00:00:00Z', 95), 30),
+    ]);
+    expect(maxComboHighscore(book.get('p1') ?? [])?.runId).toBe('b');
+  });
+
+  it('is null without a perfect stroke', () => {
+    expect(maxComboHighscore(buildScoreBook([run('a', 'p1', '2026-01-01T00:00:00Z', 0)]).get('p1') ?? [])).toBeNull();
+  });
+
+  it('is taken from the judgements of runs saved before it was measured', () => {
+    const { maxStreak: _, ...summary } = summarize([], []);
+    const old: RunRecord = {
+      ...run('a', 'p1', '2026-01-01T00:00:00Z', 80),
+      judgements: (['perfect', 'perfect', 'miss', 'perfect'] as const).map((grade, noteIndex) => ({ noteIndex, grade, offsetMs: null, hit: null })),
+      summary,
+    };
+    expect(buildScoreBook([old]).get('p1')?.[0].maxStreak).toBe(2);
+  });
 });
 
 describe('score book', () => {

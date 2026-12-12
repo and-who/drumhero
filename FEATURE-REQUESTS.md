@@ -64,6 +64,8 @@ Eingereicht: 2026-12-11
 | FR-23 | Solo-Part im Song-Builder: ein Takt frei spielen ohne Wertung, in der Challenge geht es danach direkt weiter | [.scratch/solo-part/spec.md](.scratch/solo-part/spec.md) |
 | FR-24 | Pattern-Wechsel in der Minimap mit Trenner und Namen | [.scratch/minimap-part-markers/spec.md](.scratch/minimap-part-markers/spec.md) |
 | FR-25 | Dritte Combo-Stufe (große Terz mit eigenem Instrument je Theme) und dezentes Sechzehntel-Ping-Pong-Delay | [.scratch/combo-third-stage/spec.md](.scratch/combo-third-stage/spec.md) |
+| FR-26 | Challenge: Solos aus dem Song ignorieren, stattdessen vor jedem Pattern-Wechsel ein Solo-Takt | [.scratch/solo-part/spec.md](.scratch/solo-part/spec.md) |
+| FR-27 | Solos im Song-Builder wiederholbar wie jeder andere Part | [.scratch/solo-part/spec.md](.scratch/solo-part/spec.md) |
 
 ## Verworfen
 

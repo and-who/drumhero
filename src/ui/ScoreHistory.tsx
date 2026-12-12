@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { RunMode } from '../core/model';
-import { HISTORY_LENGTH, attempts, challengeHighscore, challengeLevelText, highscore, recentScores, type ScoreEntry } from '../core/scores';
+import { HISTORY_LENGTH, attempts, challengeHighscore, challengeLevelText, highscore, maxComboHighscore, recentScores, type ScoreEntry } from '../core/scores';
 import { TIER_MIN, bpmTier } from '../core/summary';
 
 // SVG coordinates; the chart scales with its container.
@@ -26,13 +26,14 @@ function dateText(iso: string): string {
 }
 
 /**
- * Highscore and a line chart of the accuracy of the last HISTORY_LENGTH attempts. The challenge
+ * Highscore, max combo and a line chart of the accuracy of the last HISTORY_LENGTH attempts. The challenge
  * highscore may come from a song challenge the pattern was passed in (`songName` names the song).
  */
 export function ScoreHistory({ entries, songName }: { entries: readonly ScoreEntry[]; songName: (id: string) => string | undefined }) {
   const [hover, setHover] = useState<number | null>(null);
   const best = highscore(entries);
   const challengeBest = challengeHighscore(entries);
+  const comboBest = maxComboHighscore(entries);
   const challengeBox = challengeBest && (
     <div className="highscore">
       <span className="control-label">Challenge highscore</span>
@@ -81,6 +82,15 @@ export function ScoreHistory({ entries, songName }: { entries: readonly ScoreEnt
           </span>
         </div>
         {challengeBox}
+        {comboBest && (
+          <div className="highscore">
+            <span className="control-label">Max combo</span>
+            <span className="highscore-value">{comboBest.maxStreak} in a row</span>
+            <span className="muted small">
+              {bpmText(comboBest)} · {dateText(comboBest.startedAt)}
+            </span>
+          </div>
+        )}
         <span className="muted small">
           {count} {count === 1 ? 'attempt' : 'attempts'}
           {count > recent.length ? ` · chart shows the last ${recent.length}` : ''}
@@ -162,6 +172,7 @@ export function ScoreHistory({ entries, songName }: { entries: readonly ScoreEnt
             <span>
               {MODE_LABEL[hovered.mode]} · {bpmText(hovered)}
             </span>
+            <span>Max combo {hovered.maxStreak}</span>
             <span>{dateText(hovered.startedAt)}</span>
           </div>
         )}
@@ -174,6 +185,7 @@ export function ScoreHistory({ entries, songName }: { entries: readonly ScoreEnt
             <th>Attempt</th>
             <th>Accuracy</th>
             <th>Tempo</th>
+            <th>Max combo</th>
             <th>Date</th>
           </tr>
         </thead>
@@ -183,6 +195,7 @@ export function ScoreHistory({ entries, songName }: { entries: readonly ScoreEnt
               <td>{firstAttempt + i}</td>
               <td>{e.accuracy.toFixed(1)} %</td>
               <td>{bpmText(e)}</td>
+              <td>{e.maxStreak}</td>
               <td>{dateText(e.startedAt)}</td>
             </tr>
           ))}

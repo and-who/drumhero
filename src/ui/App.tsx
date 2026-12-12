@@ -17,7 +17,7 @@ import type { Draft } from '../core/patternEditor';
 import { RUDIMENTS } from '../core/rudiments';
 import { challengeStages } from '../core/challenge';
 import { buildProfileBooks } from '../core/profiles';
-import { addToScoreBook, challengeBests, challengeHighscore, highscore, type ChallengeBests, type ScoreBook } from '../core/scores';
+import { addToScoreBook, challengeBests, challengeHighscore, highscore, maxComboHighscore, type ChallengeBests, type ScoreBook } from '../core/scores';
 import { AudioEngine } from '../platform/audio';
 import { KeyboardAdapter } from '../platform/keyboard';
 import { MidiAdapter, isMidiSupported } from '../platform/midi';
@@ -71,6 +71,8 @@ type View =
       timeline: RunTimeline;
       previousBest: number | null;
       previousChallengeBest: ChallengeResult | null;
+      /** Longest combo of the pattern before this run; null if there was none. */
+      previousMaxCombo: number | null;
     }
   | { name: 'settings'; pads?: boolean }
   | { name: 'calibration' }
@@ -256,8 +258,9 @@ export function App() {
     saveRun(record).catch((err: unknown) => setSaveError(`Run could not be saved: ${String(err)}`));
     const previousBest = highscore(scores.get(record.patternId) ?? [])?.accuracy ?? null;
     const previousChallengeBest = challengeHighscore(scores.get(record.patternId) ?? [])?.challenge ?? null;
+    const previousMaxCombo = maxComboHighscore(scores.get(record.patternId) ?? [])?.maxStreak ?? null;
     setBooks((b) => ({ ...b, [record.profile]: addToScoreBook(b[record.profile], record) }));
-    views.replace({ name: 'result', config: c, pattern, record, timeline, previousBest, previousChallengeBest });
+    views.replace({ name: 'result', config: c, pattern, record, timeline, previousBest, previousChallengeBest, previousMaxCombo });
   };
 
   /** Saves a custom pattern and selects it as the exercise. */
@@ -369,6 +372,7 @@ export function App() {
           timeline={view.timeline}
           previousBest={view.previousBest}
           previousChallengeBest={view.previousChallengeBest}
+          previousMaxCombo={view.previousMaxCombo}
           history={scores.get(view.record.patternId) ?? []}
           songName={(id) => composedSongs.find((s) => s.id === id)?.name}
           patternName={view.pattern.name}

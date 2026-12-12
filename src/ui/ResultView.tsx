@@ -1,7 +1,7 @@
 import type { ChallengeResult, Grade, HandTiming, RunRecord, RunTimeline, Settings, TempoSummary } from '../core/model';
 import { PROFILE_LABEL } from '../core/profiles';
 import { beatsChallenge, challengeLevelText, type ScoreEntry } from '../core/scores';
-import { betterTier, bpmTier, suggestBpm, tierFor } from '../core/summary';
+import { betterTier, bpmTier, maxStreak, suggestBpm, tierFor } from '../core/summary';
 import type { RunConfig } from './App';
 import { ResultTempo } from './ResultTempo';
 import { ResultTimeline } from './ResultTimeline';
@@ -15,6 +15,8 @@ interface Props {
   previousBest: number | null;
   /** Best challenge level of this pattern before this run; null if there was none. */
   previousChallengeBest: ChallengeResult | null;
+  /** Longest combo of this pattern before this run; null if there was none. */
+  previousMaxCombo: number | null;
   /** All attempts of this pattern, including this run. */
   history: readonly ScoreEntry[];
   /** Name of a composed song by id, for challenge highscores set in a song. */
@@ -50,7 +52,7 @@ function tempoText(t: TempoSummary, bpm: number | null): string {
   return `${pctText(t.deviationPct)}${played} (${word})`;
 }
 
-export function ResultView({ record, timeline, previousBest, previousChallengeBest, history, songName, patternName, config, settings, saveError, onAgain, onBack }: Props) {
+export function ResultView({ record, timeline, previousBest, previousChallengeBest, previousMaxCombo, history, songName, patternName, config, settings, saveError, onAgain, onBack }: Props) {
   const s = record.summary;
   let suggestion: number | null = null;
   if (record.mode === 'fixed') {
@@ -62,6 +64,7 @@ export function ResultView({ record, timeline, previousBest, previousChallengeBe
   }
   const previousTier = previousBest === null ? null : tierFor(previousBest);
   const tierUp = previousTier !== null && betterTier(s.tier, previousTier);
+  const maxCombo = s.maxStreak ?? maxStreak(record.judgements);
 
   return (
     <div className="panel panel-wide result">
@@ -106,6 +109,10 @@ export function ResultView({ record, timeline, previousBest, previousChallengeBe
               </tr>
             ))}
             <tr>
+              <td>Max combo</td>
+              <td>{maxCombo} in a row</td>
+            </tr>
+            <tr>
               <td>Total notes</td>
               <td>{s.totalNotes}</td>
             </tr>
@@ -149,6 +156,11 @@ export function ResultView({ record, timeline, previousBest, previousChallengeBe
       )}
       {previousBest !== null && s.accuracy > previousBest && !tierUp && (
         <p className="new-highscore">New highscore! Previous best: {previousBest.toFixed(1)} %</p>
+      )}
+      {previousMaxCombo !== null && maxCombo > previousMaxCombo && (
+        <p className="new-highscore">
+          New max combo: {maxCombo} in a row! Previous best: {previousMaxCombo}
+        </p>
       )}
       {suggestion !== null && (
         <p className="suggestion">Nice! Try the next run at {suggestion} BPM.</p>

@@ -9,6 +9,8 @@ export interface Combo {
   level: number;
   /** Perfect strokes in a row. */
   streak: number;
+  /** Longest streak of the run so far (max combo). */
+  maxStreak: number;
 }
 
 /** Change of the level per grade. About 20 perfect strokes in a row fill the meter. */
@@ -18,13 +20,15 @@ const LEVEL_DELTA: Record<Grade, number> = { perfect: 0.05, good: -0.03, miss: -
 const EFFECT_THRESHOLD = 0.1;
 
 export function emptyCombo(): Combo {
-  return { level: 0, streak: 0 };
+  return { level: 0, streak: 0, maxStreak: 0 };
 }
 
 export function updateCombo(c: Combo, grade: Grade): Combo {
+  const streak = grade === 'perfect' ? c.streak + 1 : 0;
   return {
     level: Math.max(0, Math.min(1, c.level + LEVEL_DELTA[grade])),
-    streak: grade === 'perfect' ? c.streak + 1 : 0,
+    streak,
+    maxStreak: Math.max(c.maxStreak, streak),
   };
 }
 
@@ -38,6 +42,26 @@ export function comboIntensity(c: Combo, notePhase: number): number {
   const level = (c.level - EFFECT_THRESHOLD) / (1 - EFFECT_THRESHOLD);
   const pulse = Math.exp(-5 * Math.max(0, Math.min(1, notePhase)));
   return level * (0.35 + 0.65 * pulse);
+}
+
+/** Streak at which the streak effect reaches about 63 % of its strength; it keeps growing above. */
+const STREAK_HEAT_SCALE = 24;
+/** Time constants (s) of the shown heat: it follows a rising streak quickly and fades out after a break. */
+const HEAT_RISE_SEC = 0.12;
+const HEAT_FALL_SEC = 0.5;
+
+/**
+ * Strength 0..1 of the effect on the combo label and the in-a-row number: 0 without a streak, growing
+ * with every perfect stroke in a row and approaching 1 on long streaks. A break drops it to 0 again.
+ */
+export function streakHeat(streak: number): number {
+  return streak <= 0 ? 0 : 1 - Math.exp(-streak / STREAK_HEAT_SCALE);
+}
+
+/** The shown heat after `dt` seconds moving toward `target`: fast up, slower down, so a break fades out instead of cutting off. */
+export function approachHeat(current: number, target: number, dt: number): number {
+  const tau = target > current ? HEAT_RISE_SEC : HEAT_FALL_SEC;
+  return target + (current - target) * Math.exp(-Math.max(0, dt) / tau);
 }
 
 /** Reverb send at full combo; the stroke stays clearly in front of its tail. */
