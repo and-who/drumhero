@@ -15,10 +15,11 @@ describe('handMeter', () => {
     let m = updateHandMeter(emptyHandMeter(), 'good', 40, 1);
     expect(m.offsetMs).toBeGreaterThan(0);
     expect(m.offsetMs).toBeLessThan(40);
+    expect(m.last).toEqual({ grade: 'good', at: 1, offsetMs: 40 });
     const before = m.offsetMs;
     m = updateHandMeter(m, 'miss', null, 2);
     expect(m.offsetMs).toBe(before);
-    expect(m.last).toEqual({ grade: 'miss', at: 2 });
+    expect(m.last).toEqual({ grade: 'miss', at: 2, offsetMs: null });
   });
 
   it('converges to the played offset and grade', () => {

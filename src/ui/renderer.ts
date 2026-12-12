@@ -84,6 +84,8 @@ const METER_GAP = 30;
 /** Room the left meter with its labels needs between the minimap and the lane. */
 const METER_SPACE = 100;
 const METER_PERFECT_FLASH_SEC = 0.35;
+/** Seconds the tick of the latest stroke fades from full to its resting opacity. */
+const METER_TICK_SEC = 1;
 /** Seconds the tempo-up banner and HUD highlight stay visible after the BPM rises. */
 const TEMPO_FLASH_SEC = 2.2;
 /** Announcement text: font size from far ahead to the change, and how long it fades out after it. */
@@ -922,6 +924,20 @@ function drawHandMeter(
     ctx.globalAlpha = 0.6 * k;
     ctx.fillStyle = glow;
     ctx.fillRect(center.cx - r * 2, centerY - r * 2, r * 4, r * 4);
+    ctx.globalAlpha = 1;
+  }
+
+  // Tick at the raw offset of the latest stroke, in its grade color; the marker is smoothed.
+  if (m.last && m.last.offsetMs !== null) {
+    const ty = yOfOffset(m.last.offsetMs);
+    const tick = span(ty);
+    ctx.globalAlpha = 0.45 + 0.55 * Math.max(0, 1 - (now - m.last.at) / METER_TICK_SEC);
+    ctx.strokeStyle = theme[m.last.grade];
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(tick.left - 4, ty);
+    ctx.lineTo(tick.right + 4, ty);
+    ctx.stroke();
     ctx.globalAlpha = 1;
   }
 
