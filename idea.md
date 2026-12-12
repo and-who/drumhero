@@ -151,9 +151,9 @@ Ergebnis der Klärungsrunden. Diese Entscheidungen gelten für den Prototyp.
 ### Bewertung
 
 - **Zeitfenster** (alle konfigurierbar):
-  - ±25 ms: Perfect
-  - ±50 ms: Good
-  - ±50 bis ±100 ms: Miss (zu früh/zu spät); die Abweichung fließt in die Timing-Statistik
+  - ±30 ms: Perfect
+  - ±60 ms: Good
+  - ±60 bis ±100 ms: Miss (zu früh/zu spät); die Abweichung fließt in die Timing-Statistik
   - jenseits ±100 ms: Der Schlag wird ignoriert.
 - Alle Fenster werden auf die halbe Distanz zur Nachbarnote begrenzt, damit sie sich nicht überlappen.
 - Kommt bis zum Ende ihres Fensters kein Schlag, ist die Note ein Miss.

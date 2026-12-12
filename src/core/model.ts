@@ -148,8 +148,8 @@ export interface Judgement {
 }
 
 export interface TimingWindows {
-  perfectMs: number; // default 25
-  goodMs: number; // default 50
+  perfectMs: number; // default 30
+  goodMs: number; // default 60
   missMs: number; // default 100; beyond this a hit is ignored
 }
 
@@ -291,7 +291,7 @@ export const DEFAULT_SETTINGS: Settings = {
   padNav: { up: [], down: [], left: [], right: [], select: [], back: [] },
   volumes: { master: 1, click: 0.7, hit: 0.6, preview: 0 },
   clickGrid: 'quarter',
-  windows: { perfectMs: 25, goodMs: 50, missMs: 100 },
+  windows: { perfectMs: 30, goodMs: 60, missMs: 100 },
   leadTimeSec: 2,
   comboMode: true,
   calibrationMs: { keyboard: 0, midi: 0 },

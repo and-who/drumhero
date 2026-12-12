@@ -41,6 +41,8 @@ const STROKE_VISIBLE_SEC = 1;
 const TIMELINE_AHEAD_BARS = 24;
 /** How long an announcement stays after its change (it fades out). */
 const ANNOUNCE_FADE_SEC = 0.4;
+/** Bars before a pattern change that are marked on the lanes. */
+const WARNING_BARS = 1;
 
 /** A stroke as played, for visual feedback. Every stroke counts, matched to a note or not. */
 export interface Stroke {
@@ -67,6 +69,16 @@ export interface Timeline {
   generatedBars: number;
   beatsPerBar: number;
   barStartTime(bar: number): number;
+}
+
+/** Stretch of the timeline before a pattern change, marked on the lanes like the notes. */
+export interface PatternWarning {
+  /** Clock time where the marked stretch starts. */
+  start: number;
+  /** Clock time of the change. */
+  end: number;
+  /** True if the tempo drops at the change. */
+  slower: boolean;
 }
 
 /** A coming change of pattern or tempo, for the announcement text that swells until it happens. */
@@ -97,6 +109,8 @@ export interface SessionFrame extends GameFrame {
   timeline: Timeline | null;
   /** Pattern starts in the render window (part starts of a composed song are named). */
   patternMarkers: readonly PatternMarker[];
+  /** Pattern changes whose warning stretch overlaps the render window. */
+  patternWarnings: readonly PatternWarning[];
   /** Timing windows of the run (for the per-hand timing meters). */
   windows: TimingWindows;
   /** Where the run is: bar and fraction of it played (0 during a count-in); null before the start. */
@@ -377,6 +391,7 @@ export class GameSession {
         strokes: this.strokes,
         timeline: null,
         patternMarkers: [],
+        patternWarnings: [],
         windows: settings.windows,
         position: null,
         paused: false,
@@ -416,6 +431,7 @@ export class GameSession {
       strokes: this.strokes,
       timeline: this.timeline(),
       patternMarkers: seq.patternMarkers(now - PAST_VISIBLE_SEC, now + leadTimeSec),
+      patternWarnings: this.patternWarnings(seq, now, leadTimeSec),
       windows: settings.windows,
       position,
       paused,
@@ -431,6 +447,21 @@ export class GameSession {
     const preview = this.preview;
     if (!preview) return this.opts.bpm;
     return preview.bpmAt(preview.barStartTime(bar)) + this.tempoShift;
+  }
+
+  /**
+   * Pattern changes whose last WARNING_BARS bars before them overlap the render window; like the
+   * notes, a change stays PAST_VISIBLE_SEC after it, so its zone runs out below the hit line.
+   */
+  private patternWarnings(seq: Sequencer, now: number, leadTimeSec: number): PatternWarning[] {
+    const [num, den] = this.opts.pattern.timeSignature;
+    const span = (bpm: number) => (WARNING_BARS * ((num * 4) / den) * 60) / bpm;
+    const reach = span(seq.bpmAt(now)) * 2;
+    return seq
+      .changes(now - PAST_VISIBLE_SEC, now + leadTimeSec + reach)
+      .filter((c) => c.pattern !== null)
+      .map((c) => ({ start: c.time - span(c.fromBpm), end: c.time, slower: c.toBpm < c.fromBpm }))
+      .filter((w) => w.start <= now + leadTimeSec);
   }
 
   /** The change to announce at `now`: the next one, or the last one while it fades out. */

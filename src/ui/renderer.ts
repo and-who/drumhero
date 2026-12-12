@@ -14,7 +14,14 @@ import {
   type ScheduledNote,
   type TimingWindows,
 } from '../core/model';
-import { firstNoteOfBar, type Announcement, type HighscoreFlash, type Stroke, type Timeline } from './session';
+import {
+  firstNoteOfBar,
+  type Announcement,
+  type HighscoreFlash,
+  type PatternWarning,
+  type Stroke,
+  type Timeline,
+} from './session';
 import { readGameTheme, type GameTheme } from './theme';
 
 type RenderFrame = GameFrame & {
@@ -23,6 +30,7 @@ type RenderFrame = GameFrame & {
   strokes?: readonly Stroke[];
   timeline?: Timeline | null;
   patternMarkers?: readonly PatternMarker[];
+  patternWarnings?: readonly PatternWarning[];
   windows?: TimingWindows;
   position?: { bar: number; frac: number } | null;
   paused?: boolean;
@@ -98,6 +106,8 @@ const TEMPO_BUTTONS_W = 48;
 const ANNOUNCE_MIN_PX = 16;
 const ANNOUNCE_MAX_PX = 56;
 const ANNOUNCE_FADE_SEC = 0.4;
+/** Opacity of the warning tint on the lanes at the pattern change (it fades in toward it). */
+const WARNING_ALPHA = 0.2;
 /** Seconds the new-highscore flash stays visible. */
 const HIGHSCORE_FLASH_SEC = 2.8;
 
@@ -108,8 +118,8 @@ const SIDE_TOP = 24;
  * toward the bottom, so the notes seem to come closer. Width at the hit line (max), the width at the
  * top relative to it, and the gap between the lanes.
  */
-const LANE_HIT_W = 200;
-const LANE_TOP_SCALE = 0.5;
+const LANE_HIT_W = 230;
+const LANE_TOP_SCALE = 0.4;
 const LANE_GAP = 12;
 /** Notes enter this far above the top edge, so they slide in instead of popping up. */
 const LANE_ENTRY_PX = 40;
@@ -158,7 +168,7 @@ interface Lanes {
  * together far away, faster near the hit line. `leadTimeSec` ahead it is just above the top edge.
  */
 function laneGeometry(w: number, hitY: number, leadTimeSec: number): Lanes {
-  const hitW = Math.min(LANE_HIT_W, w / 5);
+  const hitW = Math.min(LANE_HIT_W, w / 4.4);
   const topW = hitW * LANE_TOP_SCALE;
   const width = (y: number) => topW + ((hitW - topW) * y) / hitY;
   const vanishY = (-topW * hitY) / (hitW - topW);
@@ -334,6 +344,7 @@ function render(
     ctx.fillText(hand, lanes.x(hand, hitY + 50) + lanes.w(hitY + 50) / 2, hitY + 50);
   }
 
+  drawPatternWarnings(ctx, f, lanes, h, yOf, theme);
   drawStrokeFlashes(ctx, f, lanes, hitY, theme);
   drawPatternMarkers(ctx, f, lanes, hitY, yOf, theme);
   drawTempoMarkers(ctx, f, lanes, hitY, yOf, theme);
@@ -690,6 +701,63 @@ function drawPatternMarkers(
     }
     ctx.restore();
   }
+}
+
+/**
+ * A faint tint on the lanes before a pattern change. It sits on the timeline like the notes: it
+ * slides in from the top, moves down with them past the hit line and ends on the change line.
+ */
+function drawPatternWarnings(
+  ctx: CanvasRenderingContext2D,
+  f: RenderFrame,
+  lanes: Lanes,
+  bottom: number,
+  yOf: (t: number) => number,
+  theme: GameTheme,
+): void {
+  for (const w of f.patternWarnings ?? []) drawPatternWarning(ctx, w, lanes, bottom, yOf, theme);
+}
+
+function drawPatternWarning(
+  ctx: CanvasRenderingContext2D,
+  warning: PatternWarning,
+  lanes: Lanes,
+  bottom: number,
+  yOf: (t: number) => number,
+  theme: GameTheme,
+): void {
+  // The change line is the far (upper) end of the zone, its start the near (lower) end.
+  const yEnd = yOf(warning.end);
+  const y0 = Math.max(-LANE_ENTRY_PX, yEnd);
+  const yStart = yOf(warning.start);
+  const y1 = Math.min(bottom, yStart);
+  if (y1 <= y0) return;
+  const color = warning.slower ? theme.miss : theme.hitLine;
+
+  ctx.save();
+  // Fades in from its start to the change line; spanning the whole zone, the fade moves with it.
+  const tint = ctx.createLinearGradient(0, yStart, 0, yEnd);
+  tint.addColorStop(0, 'transparent');
+  tint.addColorStop(1, color);
+  ctx.globalAlpha = WARNING_ALPHA;
+  ctx.fillStyle = tint;
+  for (const hand of ['L', 'R'] as const) {
+    lanePath(ctx, lanes, hand, y0, y1);
+    ctx.fill();
+  }
+  // Soft edge on the change line.
+  if (yEnd <= bottom && yEnd >= -LANE_ENTRY_PX) {
+    ctx.strokeStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = theme.glow;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(lanes.x('L', yEnd), yEnd);
+    ctx.lineTo(lanes.x('R', yEnd) + lanes.w(yEnd), yEnd);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 /** Dashed line across the lanes where the tempo changes, so the change can be seen coming. */

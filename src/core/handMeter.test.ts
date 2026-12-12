@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { emptyHandMeter, handMeterScore, updateHandMeter } from './handMeter';
-import { DEFAULT_SETTINGS } from './model';
+import type { TimingWindows } from './model';
 
-const windows = DEFAULT_SETTINGS.windows; // perfect 25, good 50, miss 100
+const windows: TimingWindows = { perfectMs: 25, goodMs: 50, missMs: 100 };
 
 describe('handMeter', () => {
   it('starts centered and perfect', () => {
