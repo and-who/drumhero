@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ANNOUNCE_BARS, CHALLENGE_MAX_BPM, Challenge, challengeStages } from './challenge';
 import { buildSongPattern } from './composedSong';
-import type { ChallengeSettings, Pattern } from './model';
+import { SOLO_PART_ID, type ChallengeSettings, type Pattern } from './model';
 import { RUDIMENTS } from './rudiments';
 
 const byId = (id: string) => RUDIMENTS.find((p) => p.id === id) as Pattern;
@@ -184,5 +184,55 @@ describe('Challenge.shiftTempo', () => {
   it('stays within the tempo limits', () => {
     const c = new Challenge([single], CHALLENGE_MAX_BPM, settings);
     expect(c.shiftTempo(5)).toBe(CHALLENGE_MAX_BPM);
+  });
+});
+
+describe('solo stages', () => {
+  const song = buildSongPattern(
+    {
+      id: 'composed-s',
+      name: 'S',
+      parts: [
+        { patternId: 'single-stroke-roll', repeats: 1 },
+        { patternId: SOLO_PART_ID, repeats: 1 },
+        { patternId: 'single-paradiddle', repeats: 1 },
+      ],
+    },
+    (id) => RUDIMENTS.find((p) => p.id === id),
+  );
+  if (!song.ok) throw new Error('song');
+  const stages = challengeStages(song.pattern);
+
+  it('makes a solo its own one-bar stage without notes', () => {
+    expect(stages.map((s) => [s.id, s.name, s.lengthBeats, s.notes.length])).toEqual([
+      ['single-stroke-roll', 'Single Stroke Roll', 4, 16],
+      [SOLO_PART_ID, 'Solo', 4, 0],
+      ['single-paradiddle', 'Single Paradiddle', 4, 16],
+    ]);
+  });
+
+  it('moves on right after the solo bar, without passing it', () => {
+    const c = new Challenge(stages, 80, settings);
+    play(c, 0, [95, 92]); // stage 0 passed after bar 1
+    const solo = 1 + 1 + ANNOUNCE_BARS;
+    expect(c.plan(solo)).toMatchObject({ stage: 1, startBar: solo, name: 'Solo' });
+    // The next level is already decided when the solo starts.
+    expect(c.plan(solo + 1)).toMatchObject({ stage: 2, bpm: 80, startBar: solo + 1 });
+    expect(c.barPlayed(solo, null)).toBeNull();
+    expect(c.result()).toMatchObject({ maxStage: 0, maxBpm: 80, patterns: [{ patternId: 'single-stroke-roll', maxBpm: 80 }] });
+  });
+
+  it('moves on from a solo the challenge starts with', () => {
+    const c = new Challenge([stages[1], stages[0]], 80, settings);
+    expect(c.plan(0).stage).toBe(0);
+    expect(c.plan(1)).toMatchObject({ stage: 1, bpm: 80, startBar: 1 });
+  });
+
+  it('goes faster after a solo that is the last stage', () => {
+    const c = new Challenge([stages[0], stages[1]], 80, settings);
+    play(c, 0, [95, 92]);
+    const solo = 1 + 1 + ANNOUNCE_BARS;
+    expect(c.plan(solo).stage).toBe(1);
+    expect(c.plan(solo + 1)).toMatchObject({ stage: 0, bpm: 85 });
   });
 });

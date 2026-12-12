@@ -63,7 +63,6 @@ export interface GameTheme {
   perfect: string;
   good: string;
   miss: string;
-  wrongHand: string;
   /** Glow radius in px for notes and the hit line; 0 disables glow. */
   glow: number;
   fontUi: string;
@@ -91,7 +90,6 @@ export function readGameTheme(el: Element = document.documentElement): GameTheme
     perfect: v('--perfect'),
     good: v('--good'),
     miss: v('--miss'),
-    wrongHand: v('--miss'),
     glow: Number.parseFloat(v('--game-glow')) || 0,
     fontUi: v('--font-ui'),
     fontDisplay: v('--font-display'),

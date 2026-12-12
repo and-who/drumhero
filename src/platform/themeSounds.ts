@@ -1,6 +1,6 @@
-// Sounds of the themes: every theme brings one stroke sound for all inputs, a combo drone and the
-// plucked tone on the fifth that joins the drone in its second stage (see core/combo.ts). All of
-// them are synthesized; buffers are rendered once per theme.
+// Sounds of the themes: every theme brings one stroke sound for all inputs, a combo drone, the
+// plucked tone on the fifth that joins the drone in its second stage and the held third of its
+// third stage (see core/combo.ts). All of them are synthesized; buffers are rendered once per theme.
 import type { ThemeId } from '../core/model';
 
 interface NoiseSpec {
@@ -81,11 +81,29 @@ export type PluckSpec =
       echo?: { delay: number; feedback: number; taps: number };
     };
 
+/**
+ * Held major third (C♯4) of the third drone stage, its own instrument per theme: two oscillators
+ * `detuneCents` apart with a vibrato, through a lowpass, a little dry and fully into the hall.
+ * Kept subtle under the drone.
+ */
+export interface ThirdSpec {
+  type: OscillatorType;
+  gain: number;
+  detuneCents: number;
+  vibrato: { hz: number; cents: number };
+  cutoff: number;
+  dry: number;
+}
+
 export interface ThemeSound {
   drum: DrumSpec;
   drone: DroneSpec;
   pluck: PluckSpec & { gain: number; dry: number };
+  third: ThirdSpec;
 }
+
+/** Frequency of the held third: C♯4, the major third of the A chord an octave above the drone. */
+export const THIRD_FREQ = 277.18;
 
 /** Frequencies of the drone voices: root, fifth, octave, shimmer (the order of core/combo.ts). */
 export const DRONE_FREQS = [55, 82.41, 110, 659.26];
@@ -111,6 +129,8 @@ export const THEME_SOUNDS: Record<ThemeId, ThemeSound> = {
       kind: 'synth', freq: E4 / 2, seconds: 1.2, wave: 'saw', cutoff: 2400, cutoffEnd: 300, resonance: 0.85, decay: 0.25,
       gain: 0.3, dry: 0.5,
     },
+    // Soft square pad.
+    third: { type: 'square', gain: 0.025, detuneCents: 8, vibrato: { hz: 0.3, cents: 4 }, cutoff: 1100, dry: 0.4 },
   },
   metal: {
     // Tight snare: short noise over a high body.
@@ -132,6 +152,8 @@ export const THEME_SOUNDS: Record<ThemeId, ThemeSound> = {
     },
     // Palm-muted, distorted guitar chug.
     pluck: { kind: 'string', freq: E4 / 2, seconds: 1, t60: 0.25, damping: 1, drive: 10, gain: 0.3, dry: 0.6 },
+    // Lead guitar holding the note with a wide vibrato.
+    third: { type: 'sawtooth', gain: 0.022, detuneCents: 5, vibrato: { hz: 5.5, cents: 18 }, cutoff: 2200, dry: 0.5 },
   },
   pop: {
     // Soft clap/snap with a short room.
@@ -157,6 +179,8 @@ export const THEME_SOUNDS: Record<ThemeId, ThemeSound> = {
       ],
       gain: 0.25, dry: 0.4,
     },
+    // String section.
+    third: { type: 'sawtooth', gain: 0.025, detuneCents: 15, vibrato: { hz: 4.5, cents: 6 }, cutoff: 1600, dry: 0.4 },
   },
   jazz: {
     // Brush: noise that swishes in and out.
@@ -183,6 +207,8 @@ export const THEME_SOUNDS: Record<ThemeId, ThemeSound> = {
       tremolo: 5,
       gain: 0.3, dry: 0.5,
     },
+    // Flute-like sine with a gentle vibrato.
+    third: { type: 'sine', gain: 0.04, detuneCents: 3, vibrato: { hz: 5, cents: 12 }, cutoff: 3000, dry: 0.5 },
   },
   psychedelic: {
     // Soft, low dayan stroke close to a tom: few partials, a faint finger click and a little hall.
@@ -195,6 +221,8 @@ export const THEME_SOUNDS: Record<ThemeId, ThemeSound> = {
     drone: { voices: SAW_DRONE, detuneCents: 7, filter: { closed: 160, open: 2400, q: 2, lfoHz: 0.07, lfoDepth: 120 } },
     // Sitar with a buzzing bridge and a sympathetic string an octave up.
     pluck: { kind: 'string', freq: E4, seconds: 4, t60: 3.2, damping: 0.7, buzz: true, octave: 0.3, gain: 0.35, dry: 0.4 },
+    // Bansuri: a breathy flute with a deep, slow vibrato.
+    third: { type: 'triangle', gain: 0.035, detuneCents: 4, vibrato: { hz: 4, cents: 25 }, cutoff: 2000, dry: 0.4 },
   },
   synthwave: {
     // Short gated snare in a big room.
@@ -210,6 +238,8 @@ export const THEME_SOUNDS: Record<ThemeId, ThemeSound> = {
       echo: { delay: 0.32, feedback: 0.45, taps: 5 },
       gain: 0.25, dry: 0.5,
     },
+    // Square lead with a light vibrato.
+    third: { type: 'square', gain: 0.02, detuneCents: 10, vibrato: { hz: 5, cents: 10 }, cutoff: 2400, dry: 0.4 },
   },
   reggae: {
     // Rimshot: bright click on a short ring.
@@ -234,6 +264,8 @@ export const THEME_SOUNDS: Record<ThemeId, ThemeSound> = {
       echo: { delay: 0.375, feedback: 0.6, taps: 6 },
       gain: 0.25, dry: 0.55,
     },
+    // Organ stop through a fast rotary speaker.
+    third: { type: 'triangle', gain: 0.035, detuneCents: 3, vibrato: { hz: 6.5, cents: 8 }, cutoff: 2500, dry: 0.55 },
   },
   punk: {
     // Raw, short snare.
@@ -255,6 +287,8 @@ export const THEME_SOUNDS: Record<ThemeId, ThemeSound> = {
     },
     // Overdriven bass.
     pluck: { kind: 'string', freq: E4 / 4, seconds: 1.5, t60: 0.9, damping: 0.6, drive: 4, gain: 0.35, dry: 0.7 },
+    // Clean guitar feeding back on the note.
+    third: { type: 'sawtooth', gain: 0.02, detuneCents: 6, vibrato: { hz: 3, cents: 5 }, cutoff: 1500, dry: 0.6 },
   },
   chiptune: {
     // 8-bit: a square blip with a noise tick.
@@ -280,6 +314,8 @@ export const THEME_SOUNDS: Record<ThemeId, ThemeSound> = {
       notes: [1, 1.5, 2], step: 0.06,
       gain: 0.12, dry: 0.7,
     },
+    // 8-bit lead with a fast vibrato.
+    third: { type: 'square', gain: 0.018, detuneCents: 0, vibrato: { hz: 6, cents: 30 }, cutoff: 6000, dry: 0.7 },
   },
 };
 

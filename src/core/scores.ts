@@ -1,5 +1,5 @@
 import type { ChallengePass } from './challenge';
-import type { ChallengeResult, RunMode, RunRecord, Tier } from './model';
+import type { ChallengeResult, Grade, Judgement, RunMode, RunRecord, RunSummary, Tier } from './model';
 
 /** The part of a run needed for highscores and the score history (no hits or judgements). */
 export interface ScoreEntry {
@@ -67,18 +67,42 @@ export function addToScoreBook(book: ScoreBook, r: RunRecord): Map<string, Score
   return next;
 }
 
+type LegacyGrade = Grade | 'wrongHand';
+type LegacyJudgement = Omit<Judgement, 'grade'> & { grade: LegacyGrade };
+type LegacyFields = 'formatVersion' | 'judgements' | 'summary';
+/** A run as stored before v4: judgements may have the grade `wrongHand`. */
+type V3Run = Omit<RunRecord, LegacyFields> & {
+  formatVersion: 3;
+  judgements: LegacyJudgement[];
+  summary: Omit<RunSummary, 'counts'> & { counts: Partial<Record<LegacyGrade, number>> };
+};
 /** A run as stored before v3 (no profile). */
-type LegacyRun = Omit<RunRecord, 'formatVersion' | 'profile'> & { formatVersion: 1 | 2 };
+type LegacyRun = Omit<V3Run, 'formatVersion' | 'profile'> & { formatVersion: 1 | 2 };
 
 /**
  * Stored runs in the current format. v1 challenge results (highest level played, not passed) are
- * dropped; runs before v3 were played on intermediate.
+ * dropped; runs before v3 were played on intermediate; before v4 the wrong hand was its own grade,
+ * now it is a miss (without offset).
  */
-export function migrateRun(r: RunRecord | LegacyRun): RunRecord {
-  if (r.formatVersion === 3) return r;
-  if (r.formatVersion === 2) return { ...r, formatVersion: 3, profile: 'intermediate' };
+export function migrateRun(r: RunRecord | V3Run | LegacyRun): RunRecord {
+  if (r.formatVersion === 4) return r;
+  if (r.formatVersion === 3) return dropWrongHand(r);
+  if (r.formatVersion === 2) return dropWrongHand({ ...r, formatVersion: 3, profile: 'intermediate' });
   const { challenge: _played, ...rest } = r;
-  return { ...rest, formatVersion: 3, profile: 'intermediate' };
+  return dropWrongHand({ ...rest, formatVersion: 3, profile: 'intermediate' });
+}
+
+function dropWrongHand(r: V3Run): RunRecord {
+  const { wrongHand = 0, ...counts } = r.summary.counts;
+  return {
+    ...r,
+    formatVersion: 4,
+    judgements: r.judgements.map((j) => (j.grade === 'wrongHand' ? { ...j, grade: 'miss', offsetMs: null } : { ...j, grade: j.grade })),
+    summary: {
+      ...r.summary,
+      counts: { perfect: counts.perfect ?? 0, good: counts.good ?? 0, miss: (counts.miss ?? 0) + wrongHand },
+    },
+  };
 }
 
 /** The runs of the pattern itself, without the entries song challenges added. */

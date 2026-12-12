@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { RunMode } from '../core/model';
 import { HISTORY_LENGTH, attempts, challengeHighscore, challengeLevelText, highscore, recentScores, type ScoreEntry } from '../core/scores';
-import { TIER_MIN } from '../core/summary';
+import { TIER_MIN, bpmTier } from '../core/summary';
 
 // SVG coordinates; the chart scales with its container.
 const W = 640;
@@ -36,7 +36,9 @@ export function ScoreHistory({ entries, songName }: { entries: readonly ScoreEnt
   const challengeBox = challengeBest && (
     <div className="highscore">
       <span className="control-label">Challenge highscore</span>
-      <span className="highscore-value">▲ {challengeLevelText(challengeBest.challenge)}</span>
+      <span className={`highscore-value tier-${bpmTier(challengeBest.challenge.maxBpm)}`}>
+        ▲ {challengeLevelText(challengeBest.challenge)}
+      </span>
       <span className="muted small">
         {challengeBest.song !== undefined
           ? `in ${songName(challengeBest.song) ?? 'a song'}`

@@ -1,7 +1,7 @@
 import type { ChallengeResult, Grade, HandTiming, RunRecord, RunTimeline, Settings, TempoSummary } from '../core/model';
 import { PROFILE_LABEL } from '../core/profiles';
 import { beatsChallenge, challengeLevelText, type ScoreEntry } from '../core/scores';
-import { betterTier, suggestBpm, tierFor } from '../core/summary';
+import { betterTier, bpmTier, suggestBpm, tierFor } from '../core/summary';
 import type { RunConfig } from './App';
 import { ResultTempo } from './ResultTempo';
 import { ResultTimeline } from './ResultTimeline';
@@ -31,7 +31,6 @@ const GRADES: Array<{ grade: Grade; label: string }> = [
   { grade: 'perfect', label: 'Perfect' },
   { grade: 'good', label: 'Good' },
   { grade: 'miss', label: 'Miss' },
-  { grade: 'wrongHand', label: 'Wrong hand' },
 ];
 
 function timingText(t: HandTiming): string {
@@ -95,7 +94,9 @@ export function ResultView({ record, timeline, previousBest, previousChallengeBe
             {record.mode === 'challenge' && (
               <tr>
                 <td>Highest level passed</td>
-                <td>{record.challenge ? challengeLevelText(record.challenge) : 'none yet'}</td>
+                <td className={record.challenge ? `tier-${bpmTier(record.challenge.maxBpm)}` : undefined}>
+                  {record.challenge ? challengeLevelText(record.challenge) : 'none yet'}
+                </td>
               </tr>
             )}
             {GRADES.map(({ grade, label }) => (

@@ -16,7 +16,7 @@ const TRACK_H = 26;
 const TRACK_GAP = 8;
 const TRACK_Y = { L: 8, R: 8 + TRACK_H + TRACK_GAP } as const;
 
-const GRADE_LABEL: Record<Grade, string> = { perfect: 'perfect', good: 'good', miss: 'miss', wrongHand: 'wrong hand' };
+const GRADE_LABEL: Record<Grade, string> = { perfect: 'perfect', good: 'good', miss: 'miss' };
 
 function countsText(s: BarStats): string {
   const parts = (Object.keys(GRADE_LABEL) as Grade[]).filter((g) => s.counts[g] > 0).map((g) => `${s.counts[g]} ${GRADE_LABEL[g]}`);

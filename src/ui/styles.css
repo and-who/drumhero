@@ -1350,7 +1350,6 @@ button.active {
 
 .pattern-meta .best-challenge {
   margin-left: 8px;
-  color: var(--accent);
   font-weight: 700;
 }
 
@@ -1839,8 +1838,7 @@ input.bpm-input {
 .grade-good {
   color: var(--good);
 }
-.grade-miss,
-.grade-wrongHand {
+.grade-miss {
   color: var(--miss);
 }
 
@@ -2447,8 +2445,7 @@ input.bpm-input {
   fill: var(--good);
   stroke: var(--good);
 }
-.grade-fill-miss,
-.grade-fill-wrongHand {
+.grade-fill-miss {
   fill: var(--miss);
   stroke: var(--miss);
 }
@@ -2652,6 +2649,10 @@ input.bpm-input {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel-raised);
+}
+
+.part-row.solo {
+  border-style: dashed;
 }
 
 .part-row.missing,

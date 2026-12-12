@@ -1,8 +1,8 @@
-import type { Grade, ScheduledNote } from './model';
+import type { Grade, ProfileId, ScheduledNote } from './model';
 
 /**
  * Combo state of a run (combo mode). The level rises with every perfect stroke, sinks a little on
- * a good one and drops hard on a miss or a stroke with the wrong hand. It drives the combo effects.
+ * a good one and drops hard on a miss. It drives the combo effects.
  */
 export interface Combo {
   /** 0..1 */
@@ -12,7 +12,7 @@ export interface Combo {
 }
 
 /** Change of the level per grade. About 20 perfect strokes in a row fill the meter. */
-const LEVEL_DELTA: Record<Grade, number> = { perfect: 0.05, good: -0.03, wrongHand: -0.2, miss: -0.35 };
+const LEVEL_DELTA: Record<Grade, number> = { perfect: 0.05, good: -0.03, miss: -0.35 };
 
 /** Below this level the effects stay off, so a few lucky strokes do not light the page up. */
 const EFFECT_THRESHOLD = 0.1;
@@ -53,11 +53,12 @@ export function comboReverb(c: Combo): number {
 }
 
 /**
- * Volume factor 0..1 of click and preview in a challenge run with combo: the guide sounds fade out
- * as the meter fills and are silent at a full meter, so the player has to hold the time alone.
+ * Volume factor 0..1 of click and preview in a challenge run with combo: on the expert profile the
+ * guide sounds fade out as the meter fills and are silent at a full meter, so the player has to hold
+ * the time alone. The other profiles keep them at full volume.
  */
-export function comboGuideVolume(c: Combo): number {
-  return 1 - c.level;
+export function comboGuideVolume(c: Combo, profile: ProfileId): number {
+  return profile === 'expert' ? 1 - c.level : 1;
 }
 
 /** Combo level at which each drone voice starts to fade in (root, fifth, octave, shimmer). */
@@ -68,28 +69,55 @@ const DRONE_VOICE_FADE = 0.15;
 /** Second stage: a plucked tone on the fifth (its sound depends on the theme) joins the drone from this level on. */
 const PLUCK_START = 0.7;
 
+/** Third stage: a held major third (its sound depends on the theme) joins once the meter was full this many bars. */
+export const THIRD_STAGE_BARS = 2;
+
+/** Send of the strokes into the 16th ping-pong echo: only at a full meter, and very quiet. */
+const ECHO_SEND = 0.12;
+
+/** True at a full meter (the level adds up in steps, so it is compared with a little slack). */
+export function isComboFull(c: Combo): boolean {
+  return c.level >= 1 - 1e-9;
+}
+
 /**
- * Combo drone: gain 0..1 per voice (see `DRONE_VOICE_STARTS`), how far its filter is open (0..1)
- * and the level 0..1 of the plucked tone on top (second stage).
+ * Bars the meter has been full in a row, updated by `elapsedBars` of playing; any drop resets it.
+ * Drives the third stage.
+ */
+export function updateFullBars(fullBars: number, c: Combo, elapsedBars: number): number {
+  return isComboFull(c) ? fullBars + Math.max(0, elapsedBars) : 0;
+}
+
+/**
+ * Combo drone: gain 0..1 per voice (see `DRONE_VOICE_STARTS`), how far its filter is open (0..1),
+ * the level 0..1 of the plucked tone on top (second stage) and of the held third (third stage).
  */
 export interface ComboDrone {
   voices: number[];
   brightness: number;
   pluck: number;
+  third: number;
 }
 
 /**
  * The drone under a run in combo mode: the voices of a chord join one by one as the combo rises
  * (root first, a high shimmer only near a full meter) and the sound gets brighter. In the second
- * stage a plucked tone joins on top. A miss drops the level and with it voices again.
+ * stage a plucked tone joins on top, in the third (after `THIRD_STAGE_BARS` bars at a full meter,
+ * see `updateFullBars`) a held major third. A miss drops the level and with it voices again.
  */
-export function comboDrone(c: Combo): ComboDrone {
+export function comboDrone(c: Combo, fullBars = 0): ComboDrone {
   const fadeIn = (start: number) => Math.max(0, Math.min(1, (c.level - start) / DRONE_VOICE_FADE));
   return {
     voices: DRONE_VOICE_STARTS.map(fadeIn),
     brightness: c.level < EFFECT_THRESHOLD ? 0 : (c.level - EFFECT_THRESHOLD) / (1 - EFFECT_THRESHOLD),
     pluck: fadeIn(PLUCK_START),
+    third: isComboFull(c) && fullBars >= THIRD_STAGE_BARS ? 1 : 0,
   };
+}
+
+/** Send 0..1 of a stroke into the 16th ping-pong echo: a subtle echo only at a full meter. */
+export function comboEcho(c: Combo): number {
+  return isComboFull(c) ? ECHO_SEND : 0;
 }
 
 /**

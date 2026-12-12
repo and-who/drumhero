@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barStats, betterTier, suggestBpm, summarize } from './summary';
+import { barStats, betterTier, bpmTier, suggestBpm, summarize } from './summary';
 import { DEFAULT_SETTINGS, type Grade, type Judgement, type ScheduledNote } from './model';
 
 const notes: ScheduledNote[] = Array.from({ length: 10 }, (_, index) => ({
@@ -18,7 +18,7 @@ describe('summarize', () => {
     expect(s.totalNotes).toBe(10);
     expect(s.accuracy).toBeCloseTo(87);
     expect(s.tier).toBe('B');
-    expect(s.counts).toEqual({ perfect: 8, good: 1, miss: 1, wrongHand: 0 });
+    expect(s.counts).toEqual({ perfect: 8, good: 1, miss: 1 });
   });
 
   it('assigns tiers at thresholds', () => {
@@ -31,8 +31,20 @@ describe('summarize', () => {
     expect(summarize([], []).accuracy).toBe(0);
   });
 
+  it('assigns tempo tiers at thresholds', () => {
+    expect(bpmTier(60)).toBe('C');
+    expect(bpmTier(89)).toBe('C');
+    expect(bpmTier(89.6)).toBe('B');
+    expect(bpmTier(90)).toBe('B');
+    expect(bpmTier(109)).toBe('B');
+    expect(bpmTier(110)).toBe('A');
+    expect(bpmTier(129)).toBe('A');
+    expect(bpmTier(130)).toBe('S');
+    expect(bpmTier(300)).toBe('S');
+  });
+
   it('computes per-hand timing from non-null offsets', () => {
-    const s = summarize([j(0, 'perfect', -10), j(2, 'wrongHand', 10), j(4, 'miss', null), j(1, 'good', 30)], notes);
+    const s = summarize([j(0, 'perfect', -10), j(2, 'miss', 10), j(4, 'miss', null), j(1, 'good', 30)], notes);
     expect(s.timing.R).toEqual({ meanOffsetMs: 0, stdDevMs: expect.closeTo(Math.sqrt(200)), count: 2 });
     expect(s.timing.L).toEqual({ meanOffsetMs: 30, stdDevMs: null, count: 1 });
     expect(summarize([], notes).timing.L).toEqual({ meanOffsetMs: null, stdDevMs: null, count: 0 });
@@ -51,9 +63,9 @@ describe('barStats', () => {
   }));
 
   it('computes counts and weighted accuracy per bar', () => {
-    const stats = barStats([j(0, 'perfect', 0), j(1, 'good', 30), j(2, 'miss', null), j(3, 'wrongHand', 5), j(4, 'perfect', 0)], barNotes, 4);
+    const stats = barStats([j(0, 'perfect', 0), j(1, 'good', 30), j(2, 'miss', null), j(3, 'miss', null), j(4, 'perfect', 0)], barNotes, 4);
     expect(stats.map((s) => s.accuracy)).toEqual([85, 0, null, 100]);
-    expect(stats[1].counts).toEqual({ perfect: 0, good: 0, miss: 1, wrongHand: 1 });
+    expect(stats[1].counts).toEqual({ perfect: 0, good: 0, miss: 2 });
     expect(stats[2].totalNotes).toBe(0);
   });
 

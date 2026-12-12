@@ -1,7 +1,7 @@
 // Challenge mode: the run moves on to the next pattern (stage) and then to a higher tempo while the
 // player holds a good accuracy; otherwise it stays on the level. Bars are planned one by one
 // while playing; a planned bar never changes. Pure TypeScript: no React, no browser APIs.
-import type { BarPlan, ChallengeResult, ChallengeSettings, Pattern } from './model';
+import { SOLO_PART_ID, type BarPlan, type ChallengeResult, type ChallengeSettings, type Pattern } from './model';
 import { beatsPerBar } from './patternEditor';
 
 export const CHALLENGE_MIN_BPM = 20;
@@ -151,14 +151,27 @@ export class Challenge {
 
   private planNext(bar: number): BarPlan {
     const prev = this.bars[bar - 1];
-    if (!prev) return this.barPlan({ stage: 0, bpm: this.startBpm }, 0);
+    if (!prev) return this.startLevel({ stage: 0, bpm: this.startBpm }, 0);
     const next = this.next;
     // Changes wait for the end of a pattern cycle (a two-bar pattern is played to its end).
     if (next && bar >= next.from && (bar - prev.startBar) % cycleBars(prev.pattern) === 0) {
       this.next = null;
-      return this.barPlan(next, next.stage === prev.stage ? prev.startBar : bar);
+      return this.startLevel(next, next.stage === prev.stage ? prev.startBar : bar);
     }
     return prev;
+  }
+
+  /**
+   * Plans the first bar of a level. A solo stage has nothing to judge: the next level is decided
+   * right away (and announced from the solo's start) and follows after its bar. It is not passed.
+   */
+  private startLevel(level: Level, startBar: number): BarPlan {
+    const plan = this.barPlan(level, startBar);
+    if (plan.pattern.id === SOLO_PART_ID) {
+      const up = this.levelUp(level);
+      if (up) this.next = { ...up, from: startBar + cycleBars(plan.pattern) };
+    }
+    return plan;
   }
 
   private barPlan(level: Level, startBar: number): BarPlan {

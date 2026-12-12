@@ -1,6 +1,6 @@
 // Composed songs: rudiments and custom patterns played one after another, each a number of times.
 // Pure TypeScript: no React, no browser APIs. All operations return new drafts.
-import type { ComposedSong, Pattern, PatternNote, PatternSection, SongPart } from './model';
+import { SOLO_PART_ID, type ComposedSong, type Pattern, type PatternNote, type PatternSection, type SongPart } from './model';
 import { beatsPerBar, isAllowedSubdivision } from './patternEditor';
 
 /** IDs of composed songs start with this prefix, so they never collide with patterns or imported songs. */
@@ -35,10 +35,22 @@ export function draftFromSong(song: ComposedSong): SongDraft {
 
 const clampRepeats = (n: number) => Math.max(1, Math.min(MAX_REPEATS, Math.round(n)));
 
-/** Appends a pattern. If the last part already plays it, that part gets one more repeat instead. */
+export function isSoloPart(part: Pick<SongPart, 'patternId'>): boolean {
+  return part.patternId === SOLO_PART_ID;
+}
+
+/** Name of a solo part, in markers and announcements. */
+export const SOLO_NAME = 'Solo';
+
+/**
+ * Appends a pattern. If the last part already plays it, that part gets one more repeat instead.
+ * A solo is always one bar, so a solo right after a solo is not added.
+ */
 export function addPart(draft: SongDraft, patternId: string): SongDraft {
   const last = draft.parts[draft.parts.length - 1];
-  if (last?.patternId === patternId && last.repeats < MAX_REPEATS) {
+  if (patternId === SOLO_PART_ID) {
+    if (last && isSoloPart(last)) return draft;
+  } else if (last?.patternId === patternId && last.repeats < MAX_REPEATS) {
     return setRepeats(draft, draft.parts.length - 1, last.repeats + 1);
   }
   if (draft.parts.length >= MAX_PARTS) return draft;
@@ -59,9 +71,10 @@ export function movePart(draft: SongDraft, index: number, delta: number): SongDr
   return { ...draft, parts };
 }
 
-/** Sets how often a part is played, clamped to 1..MAX_REPEATS. */
+/** Sets how often a part is played, clamped to 1..MAX_REPEATS. A solo is always played once. */
 export function setRepeats(draft: SongDraft, index: number, repeats: number): SongDraft {
   if (index < 0 || index >= draft.parts.length || !Number.isFinite(repeats)) return draft;
+  if (isSoloPart(draft.parts[index])) return draft;
   const parts = draft.parts.slice();
   parts[index] = { ...parts[index], repeats: clampRepeats(repeats) };
   return { ...draft, parts };
@@ -83,6 +96,7 @@ export function validateComposedSong(v: unknown): string[] {
   if (!Array.isArray(s.parts)) return [...errors, 'Song has no part list.'];
   if (s.parts.length === 0) errors.push('Add at least one pattern.');
   if (s.parts.length > MAX_PARTS) errors.push(`A song can have at most ${MAX_PARTS} parts.`);
+  let solos = 0;
   for (const p of s.parts as unknown[]) {
     const part = (typeof p === 'object' && p !== null ? p : {}) as Record<string, unknown>;
     const r = part.repeats;
@@ -90,7 +104,12 @@ export function validateComposedSong(v: unknown): string[] {
     if (typeof r !== 'number' || !Number.isInteger(r) || r < 1 || r > MAX_REPEATS) {
       errors.push(`Repeats must be 1 to ${MAX_REPEATS}.`);
     }
+    if (part.patternId === SOLO_PART_ID) {
+      solos++;
+      if (r !== 1) errors.push('A solo is played once.');
+    }
   }
+  if (s.parts.length > 0 && solos === s.parts.length) errors.push('A song needs at least one pattern besides solos.');
   return [...new Set(errors)];
 }
 
@@ -116,15 +135,18 @@ export function buildSongPattern(
 ): { ok: true; pattern: Pattern } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   if (song.parts.length === 0) errors.push('Add at least one pattern.');
-  const resolved: Array<{ pattern: Pattern; repeats: number }> = [];
+  else if (song.parts.every(isSoloPart)) errors.push('A song needs at least one pattern besides solos.');
+  // Solos take the song's time signature, so they are resolved once it is known.
+  const resolved: Array<{ pattern: Pattern; repeats: number; part: number }> = [];
   song.parts.forEach((part, i) => {
+    if (isSoloPart(part)) return;
     const pattern = lookup(part.patternId);
     if (!pattern) errors.push(`Part ${i + 1}: the pattern no longer exists. Remove the part or pick another pattern.`);
-    else resolved.push({ pattern, repeats: part.repeats });
+    else resolved.push({ pattern, repeats: part.repeats, part: i });
   });
 
   const timeSignature = resolved[0]?.pattern.timeSignature;
-  resolved.forEach(({ pattern }, i) => {
+  resolved.forEach(({ pattern, part: i }) => {
     if (!timeSignature) return;
     const bars = partBars(pattern);
     if (Math.abs(bars - Math.round(bars)) > EPS) errors.push(`"${pattern.name}" does not fill whole bars.`);
@@ -137,10 +159,13 @@ export function buildSongPattern(
   });
   if (errors.length > 0 || !timeSignature) return { ok: false, errors: [...new Set(errors)] };
 
+  const solo = soloPattern(timeSignature);
+  const byPart = new Map(resolved.map((r) => [r.part, r]));
+  const parts = song.parts.map((part, i) => (isSoloPart(part) ? { pattern: solo, repeats: 1 } : byPart.get(i)!));
   const notes: PatternNote[] = [];
   const sections: PatternSection[] = [];
   let offset = 0;
-  for (const { pattern, repeats } of resolved) {
+  for (const { pattern, repeats } of parts) {
     for (let r = 0; r < repeats; r++) {
       sections.push({ at: offset, name: pattern.name, patternId: pattern.id, repeat: r, repeats });
       for (const n of pattern.notes) {
@@ -161,6 +186,19 @@ export function buildSongPattern(
       notes,
       sections,
     },
+  };
+}
+
+/** The pattern a solo part plays: one empty bar in the song's time signature. */
+function soloPattern(timeSignature: [number, number]): Pattern {
+  return {
+    formatVersion: 1,
+    id: SOLO_PART_ID,
+    name: SOLO_NAME,
+    timeSignature,
+    lengthBeats: beatsPerBar(timeSignature),
+    subdivision: 1,
+    notes: [],
   };
 }
 

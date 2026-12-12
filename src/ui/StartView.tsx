@@ -1,9 +1,18 @@
 import { useState, type ReactNode } from 'react';
-import { buildSongPattern, createSongDraft, draftFromSong, partBars, type PatternLookup, type SongDraft } from '../core/composedSong';
+import {
+  buildSongPattern,
+  createSongDraft,
+  draftFromSong,
+  isSoloPart,
+  partBars,
+  type PatternLookup,
+  type SongDraft,
+} from '../core/composedSong';
 import type { ComposedSong, Pattern } from '../core/model';
 import { SUBDIVISIONS, createDraft, draftFromPattern, type Draft } from '../core/patternEditor';
 import { RUDIMENTS } from '../core/rudiments';
 import { challengeHighscore, challengeLevelText, highscore, type ScoreBook } from '../core/scores';
+import { bpmTier } from '../core/summary';
 import { isMidiSupported } from '../platform/midi';
 import type { RunConfig } from './App';
 import { useConfirm } from './ConfirmDialog';
@@ -81,6 +90,14 @@ function SongParts({ song, lookup, errors }: { song: ComposedSong; lookup: Patte
     <>
       <ol className="song-overview">
         {song.parts.map((part, i) => {
+          if (isSoloPart(part)) {
+            return (
+              <li key={i}>
+                <span className="pattern-name">Solo</span>
+                <span className="pattern-meta">1 bar · not judged</span>
+              </li>
+            );
+          }
           const p = lookup(part.patternId);
           return (
             <li key={i} className={p ? '' : 'missing'}>
@@ -129,7 +146,7 @@ function BestChallenge(props: { scores: ScoreBook; id: string }) {
   if (!best) return null;
   const label = `Challenge highscore ${challengeLevelText(best.challenge)}`;
   return (
-    <span className="best-challenge" aria-label={label} title={label}>
+    <span className={`best-challenge tier-${bpmTier(best.challenge.maxBpm)}`} aria-label={label} title={label}>
       ▲{Math.round(best.challenge.maxBpm)}
     </span>
   );

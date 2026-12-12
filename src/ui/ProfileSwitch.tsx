@@ -2,6 +2,7 @@
 import type { ProfileId } from '../core/model';
 import { PROFILES, PROFILE_LABEL, profileAverages } from '../core/profiles';
 import type { ScoreBook } from '../core/scores';
+import { bpmTier, tierFor } from '../core/summary';
 
 export function ProfileSwitch(props: {
   profile: ProfileId;
@@ -33,8 +34,10 @@ export function ProfileSwitch(props: {
               </span>
             </span>
             <span className="profile-stats">
-              <span>Ø {accuracy}</span>
-              <span className="profile-bpm">Ø {bpm}</span>
+              <span className={avg.accuracy === null ? undefined : `tier-${tierFor(avg.accuracy)}`}>Ø {accuracy}</span>
+              <span className={avg.challengeBpm === null ? 'profile-bpm' : `profile-bpm tier-${bpmTier(avg.challengeBpm)}`}>
+                Ø {bpm}
+              </span>
             </span>
           </button>
         );

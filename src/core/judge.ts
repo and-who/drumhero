@@ -53,9 +53,13 @@ export class Judge implements IJudge {
       return null;
     }
     const note = this.notes[best];
-    const offsetMs = (hit.time - note.time) * 1000;
     this.hits.push({ ...hit, noteIndex: note.index });
-    return this.record(best, { noteIndex: note.index, grade: this.grade(note, hit, offsetMs), offsetMs, hit });
+    // The wrong hand is a miss; its offset is the other hand's timing, so it is left out.
+    if (this.handAware && hit.hand != null && hit.hand !== note.hand) {
+      return this.record(best, { noteIndex: note.index, grade: 'miss', offsetMs: null, hit });
+    }
+    const offsetMs = (hit.time - note.time) * 1000;
+    return this.record(best, { noteIndex: note.index, grade: this.grade(offsetMs), offsetMs, hit });
   }
 
   advance(now: number): Judgement[] {
@@ -82,8 +86,7 @@ export class Judge implements IJudge {
     this.first = k;
   }
 
-  private grade(note: ScheduledNote, hit: Hit, offsetMs: number): Grade {
-    if (this.handAware && hit.hand != null && hit.hand !== note.hand) return 'wrongHand';
+  private grade(offsetMs: number): Grade {
     const d = Math.abs(offsetMs);
     if (d <= this.windows.perfectMs) return 'perfect';
     if (d <= this.windows.goodMs) return 'good';

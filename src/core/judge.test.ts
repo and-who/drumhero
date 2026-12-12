@@ -38,8 +38,8 @@ describe('Judge', () => {
     expect(j.onHit(hit(1.01))).toBeNull();
   });
 
-  it('grades wrong hand only when hand-aware', () => {
-    expect(judge([1]).onHit(hit(1, 'L'))).toMatchObject({ grade: 'wrongHand', offsetMs: 0 });
+  it('grades the wrong hand as a miss without offset, only when hand-aware', () => {
+    expect(judge([1]).onHit(hit(1, 'L'))).toMatchObject({ grade: 'miss', offsetMs: null, noteIndex: 0 });
     expect(judge([1], false).onHit(hit(1, 'L'))).toMatchObject({ grade: 'perfect' });
     expect(judge([1]).onHit(hit(1, null))).toMatchObject({ grade: 'perfect' });
   });

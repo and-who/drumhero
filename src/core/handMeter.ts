@@ -11,7 +11,7 @@ export interface HandMeter {
   quality: number;
   /**
    * Latest judgement: grade, when it was seen (clock time s) and its raw offset (null for a miss
-   * without a stroke or a wrong hand); null before the first one.
+   * without a stroke or with the wrong hand); null before the first one.
    */
   last: { grade: Grade; at: number; offsetMs: number | null } | null;
 }
@@ -19,7 +19,7 @@ export interface HandMeter {
 /** Weight of the newest stroke in the smoothed values. */
 const OFFSET_SMOOTHING = 0.65;
 const QUALITY_SMOOTHING = 0.35;
-const QUALITY_TARGET: Record<Grade, number> = { perfect: 1, good: 0.5, wrongHand: 0.15, miss: 0 };
+const QUALITY_TARGET: Record<Grade, number> = { perfect: 1, good: 0.5, miss: 0 };
 
 export function emptyHandMeter(): HandMeter {
   return { offsetMs: 0, quality: 1, last: null };

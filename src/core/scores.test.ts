@@ -14,7 +14,7 @@ import {
 import { summarize } from './summary';
 
 const run = (id: string, patternId: string, startedAt: string, accuracy: number): RunRecord => ({
-  formatVersion: 3,
+  formatVersion: 4,
   id,
   profile: 'intermediate',
   patternId,
@@ -140,7 +140,7 @@ describe('migrateRun', () => {
 
   it('drops the challenge results of v1 runs (levels played, not passed)', () => {
     const migrated = migrateRun({ ...legacy, formatVersion: 1 });
-    expect(migrated.formatVersion).toBe(3);
+    expect(migrated.formatVersion).toBe(4);
     expect(migrated.challenge).toBeUndefined();
     expect(migrated.summary.accuracy).toBe(50);
     expect(migrated.profile).toBe('intermediate');
@@ -148,11 +148,31 @@ describe('migrateRun', () => {
 
   it('counts v2 runs for intermediate and keeps their challenge result', () => {
     const migrated = migrateRun({ ...legacy, formatVersion: 2 });
-    expect(migrated).toMatchObject({ formatVersion: 3, profile: 'intermediate', challenge: { maxBpm: 110 } });
+    expect(migrated).toMatchObject({ formatVersion: 4, profile: 'intermediate', challenge: { maxBpm: 110 } });
+  });
+
+  it('turns wrong-hand judgements of v3 runs into misses without offset', () => {
+    const hit = { hand: 'L' as const, time: 1, velocity: null, source: 'keyboard' as const };
+    const migrated = migrateRun({
+      ...legacy,
+      formatVersion: 3,
+      profile: 'expert',
+      judgements: [
+        { noteIndex: 0, grade: 'wrongHand', offsetMs: 12, hit },
+        { noteIndex: 1, grade: 'perfect', offsetMs: 3, hit },
+      ],
+      summary: { ...legacy.summary, counts: { perfect: 1, good: 0, miss: 2, wrongHand: 1 } },
+    });
+    expect(migrated.formatVersion).toBe(4);
+    expect(migrated.judgements.map((j) => [j.grade, j.offsetMs])).toEqual([
+      ['miss', null],
+      ['perfect', 3],
+    ]);
+    expect(migrated.summary.counts).toEqual({ perfect: 1, good: 0, miss: 3 });
   });
 
   it('keeps current runs', () => {
-    const current: RunRecord = { ...legacy, formatVersion: 3, profile: 'expert' };
+    const current: RunRecord = { ...legacy, formatVersion: 4, profile: 'expert' };
     expect(migrateRun(current)).toBe(current);
   });
 });

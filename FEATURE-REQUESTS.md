@@ -59,6 +59,11 @@ Eingereicht: 2026-12-11
 | FR-18 | Challenge-Highscore nur für geschaffte Level, Song-Challenge zählt auch für die Patterns | [.scratch/challenge-highscore/spec.md](.scratch/challenge-highscore/spec.md) |
 | FR-19 | „New highscore“ einblenden: live bei neuem Challenge-Highscore, fest neben dem Tier bei besserem Tier | [.scratch/challenge-highscore/spec.md](.scratch/challenge-highscore/spec.md) |
 | FR-20 | Schwierigkeits-Profile (Beginner, Intermediate, Expert) im Header mit eigenen Trefferfenstern und Highscores, Ø Accuracy und Ø Challenge-BPM je Profil | [.scratch/difficulty-profiles/spec.md](.scratch/difficulty-profiles/spec.md) |
+| FR-21 | BPM-Highscores in den Tier-Farben (unter 90 C, ab 90 B, ab 110 A, ab 130 S), auch die Ø-Werte im Profil-Umschalter | [.scratch/bpm-tiers/spec.md](.scratch/bpm-tiers/spec.md) |
+| FR-22 | „Wrong hand“ abschaffen, stattdessen Miss | [.scratch/wrong-hand-miss/spec.md](.scratch/wrong-hand-miss/spec.md) |
+| FR-23 | Solo-Part im Song-Builder: ein Takt frei spielen ohne Wertung, in der Challenge geht es danach direkt weiter | [.scratch/solo-part/spec.md](.scratch/solo-part/spec.md) |
+| FR-24 | Pattern-Wechsel in der Minimap mit Trenner und Namen | [.scratch/minimap-part-markers/spec.md](.scratch/minimap-part-markers/spec.md) |
+| FR-25 | Dritte Combo-Stufe (große Terz mit eigenem Instrument je Theme) und dezentes Sechzehntel-Ping-Pong-Delay | [.scratch/combo-third-stage/spec.md](.scratch/combo-third-stage/spec.md) |
 
 ## Verworfen
 

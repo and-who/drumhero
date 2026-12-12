@@ -5,7 +5,7 @@ import { buildScoreBook } from './scores';
 import { summarize } from './summary';
 
 const run = (id: string, patternId: string, accuracy: number, profile: ProfileId = 'intermediate'): RunRecord => ({
-  formatVersion: 3,
+  formatVersion: 4,
   id,
   profile,
   patternId,

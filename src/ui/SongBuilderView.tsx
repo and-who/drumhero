@@ -7,6 +7,7 @@ import {
   buildSongPattern,
   draftToSong,
   isComposedSongId,
+  isSoloPart,
   movePart,
   partBars,
   removePart,
@@ -14,7 +15,7 @@ import {
   type PatternLookup,
   type SongDraft,
 } from '../core/composedSong';
-import type { ComposedSong, Pattern } from '../core/model';
+import { SOLO_PART_ID, type ComposedSong, type Pattern } from '../core/model';
 import { RUDIMENTS } from '../core/rudiments';
 import { patternMeta } from './StartView';
 
@@ -112,6 +113,28 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
     </section>
   );
 
+  const partActions = (i: number) => (
+    <span className="part-actions">
+      <button className="icon" aria-label="Move up" disabled={i === 0} onClick={() => update(movePart(draft, i, -1))}>
+        ↑
+      </button>
+      <button
+        className="icon"
+        aria-label="Move down"
+        disabled={i === draft.parts.length - 1}
+        onClick={() => update(movePart(draft, i, 1))}
+      >
+        ↓
+      </button>
+      <button className="icon danger" aria-label="Remove part" onClick={() => update(removePart(draft, i))}>
+        ×
+      </button>
+    </span>
+  );
+
+  const last = draft.parts[draft.parts.length - 1];
+  const soloAfterSolo = last !== undefined && isSoloPart(last);
+
   return (
     <div className="panel panel-wide">
       <h1>{draft.id && isComposedSongId(draft.id) ? 'Edit song' : 'New song'}</h1>
@@ -133,6 +156,22 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
 
       <div className="song-builder">
         <aside className="song-palette">
+          <section className="library-group">
+            <h2>Transitions</h2>
+            <ul className="pattern-list">
+              <li>
+                <button
+                  className="palette-item"
+                  disabled={soloAfterSolo}
+                  title={soloAfterSolo ? 'A solo is one bar, add a pattern first' : 'Add a solo bar to the song'}
+                  onClick={() => update(addPart(draft, SOLO_PART_ID))}
+                >
+                  <span className="pattern-name">+ Solo</span>
+                  <span className="pattern-meta">1 bar to play freely, not judged</span>
+                </button>
+              </li>
+            </ul>
+          </section>
           {palette('Rudiments', RUDIMENTS, '')}
           {palette('My patterns', customPatterns, 'None yet. Create patterns in the pattern editor.')}
         </aside>
@@ -144,6 +183,19 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
           ) : (
             <ol className="part-list">
               {draft.parts.map((part, i) => {
+                if (isSoloPart(part)) {
+                  return (
+                    <li key={i} className="part-row solo">
+                      <span className="part-index">{i + 1}</span>
+                      <span className="part-info">
+                        <span className="pattern-name">Solo</span>
+                        <span className="pattern-meta">1 bar · play freely, not judged</span>
+                      </span>
+                      <span className="part-repeats" />
+                      {partActions(i)}
+                    </li>
+                  );
+                }
                 const p = lookup(part.patternId);
                 return (
                   <li key={i} className={p ? 'part-row' : 'part-row missing'}>
@@ -181,22 +233,7 @@ export function SongBuilderView({ initial, createdAt, customPatterns, lookup, bp
                       </button>
                       <span className="muted small">×</span>
                     </span>
-                    <span className="part-actions">
-                      <button className="icon" aria-label="Move up" disabled={i === 0} onClick={() => update(movePart(draft, i, -1))}>
-                        ↑
-                      </button>
-                      <button
-                        className="icon"
-                        aria-label="Move down"
-                        disabled={i === draft.parts.length - 1}
-                        onClick={() => update(movePart(draft, i, 1))}
-                      >
-                        ↓
-                      </button>
-                      <button className="icon danger" aria-label="Remove part" onClick={() => update(removePart(draft, i))}>
-                        ×
-                      </button>
-                    </span>
+                    {partActions(i)}
                   </li>
                 );
               })}

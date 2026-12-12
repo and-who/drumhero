@@ -4,11 +4,13 @@ import type { Hand, ScheduledClick, ScheduledNote, Settings, ThemeId } from '../
 import {
   DRONE_FREQS,
   THEME_SOUNDS,
+  THIRD_FREQ,
   droneShaperCurve,
   makeNoiseBurst,
   makePluck,
   makeTone,
   type ThemeSound,
+  type ThirdSpec,
   type ToneSpec,
 } from './themeSounds';
 
@@ -61,6 +63,12 @@ const GUIDE_FADE_SEC = 0.3;
 /** Dry share of the drone; it goes fully into the hall on top. */
 const DRONE_DRY = 0.35;
 
+/** Combo echo: repeats get darker (lowpass) and each one quieter than the one before. */
+const ECHO_CUTOFF = 2500;
+const ECHO_FEEDBACK = 0.35;
+const ECHO_PAN = 0.8;
+const ECHO_MAX_DELAY_SEC = 1;
+
 interface Drone {
   oscillators: OscillatorNode[];
   voices: GainNode[];
@@ -68,6 +76,8 @@ interface Drone {
   out: GainNode;
   /** Input of the plucked tone: a little dry and fully into the hall, past the lowpass. */
   pluckIn: GainNode;
+  /** Level of the held third (third stage), past the drone's lowpass like the pluck. */
+  third: GainNode;
   /** The theme the drone was started with; it keeps its sound until it is released. */
   sound: ThemeSound;
   pluck: AudioBuffer;
@@ -97,6 +107,9 @@ export class AudioEngine implements IAudioEngine {
   /** Combo reverb: strokes send into it by their own amount, its output joins the stroke volume. */
   private reverb: ConvolverNode | null = null;
   private droneReverb: ConvolverNode | null = null;
+  /** Combo echo: a 16th ping-pong delay, first repeat left, the next right. */
+  private echoIn: GainNode | null = null;
+  private echoDelays: DelayNode[] = [];
   private drone: Drone | null = null;
   private theme: ThemeId = 'techno';
   /** Rendered sounds per theme, built on first use. */
@@ -147,6 +160,7 @@ export class AudioEngine implements IAudioEngine {
       this.droneReverb = ctx.createConvolver();
       this.droneReverb.buffer = makeReverbImpulse(ctx, DRONE_REVERB_SECONDS);
       this.droneReverb.connect(this.hitGain);
+      this.buildEcho(ctx, this.hitGain);
       this.previewGain.connect(this.masterGain);
       for (const hand of ['L', 'R'] as const) {
         const pan = ctx.createStereoPanner();
@@ -203,6 +217,44 @@ export class AudioEngine implements IAudioEngine {
     src.start(Math.max(click.time, ctx.currentTime));
   }
 
+  /**
+   * Echo for the strokes: input → lowpass → delay → left, → delay → right, and from there back into
+   * the first delay, so the repeats alternate left and right and fade out.
+   */
+  private buildEcho(ctx: AudioContext, out: AudioNode): void {
+    const input = ctx.createGain();
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.frequency.value = ECHO_CUTOFF;
+    const left = ctx.createDelay(ECHO_MAX_DELAY_SEC);
+    const right = ctx.createDelay(ECHO_MAX_DELAY_SEC);
+    const panLeft = ctx.createStereoPanner();
+    panLeft.pan.value = -ECHO_PAN;
+    const panRight = ctx.createStereoPanner();
+    panRight.pan.value = ECHO_PAN;
+    const feedback = ctx.createGain();
+    feedback.gain.value = ECHO_FEEDBACK;
+    const second = ctx.createGain();
+    second.gain.value = ECHO_FEEDBACK;
+    input.connect(tone).connect(left);
+    left.connect(panLeft).connect(out);
+    left.connect(second).connect(right);
+    right.connect(panRight).connect(out);
+    right.connect(feedback).connect(left);
+    this.echoIn = input;
+    this.echoDelays = [left, right];
+  }
+
+  setEchoTime(seconds: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = Math.max(0.01, Math.min(ECHO_MAX_DELAY_SEC, seconds));
+    for (const d of this.echoDelays) {
+      if (Math.abs(d.delayTime.value - t) < 1e-4) continue;
+      d.delayTime.setTargetAtTime(t, ctx.currentTime, 0.05);
+    }
+  }
+
   setTheme(theme: ThemeId): void {
     this.theme = theme;
   }
@@ -222,7 +274,7 @@ export class AudioEngine implements IAudioEngine {
     return bufs;
   }
 
-  playHit(gain: number, reverb = 0): void {
+  playHit(gain: number, reverb = 0, echo = 0): void {
     const ctx = this.ctx;
     if (!ctx || !this.hitGain) return;
     const bufs = this.buffersOf(ctx, this.theme);
@@ -238,6 +290,12 @@ export class AudioEngine implements IAudioEngine {
       sendGain.gain.value = send;
       g.connect(sendGain).connect(this.reverb);
       nodes.push(sendGain);
+    }
+    if (echo > 0 && this.echoIn) {
+      const echoGain = ctx.createGain();
+      echoGain.gain.value = echo;
+      g.connect(echoGain).connect(this.echoIn);
+      nodes.push(echoGain);
     }
     const detune = (Math.random() * 2 - 1) * HIT_DETUNE_CENTS;
     let pending = 0;
@@ -282,7 +340,12 @@ export class AudioEngine implements IAudioEngine {
     }
     const d = this.drone;
     const last = d.last;
-    if (last.brightness === drone.brightness && last.pluck === drone.pluck && last.voices.every((v, i) => v === drone.voices[i])) {
+    if (
+      last.brightness === drone.brightness &&
+      last.pluck === drone.pluck &&
+      last.third === drone.third &&
+      last.voices.every((v, i) => v === drone.voices[i])
+    ) {
       return;
     }
     d.last = drone;
@@ -296,6 +359,10 @@ export class AudioEngine implements IAudioEngine {
     const freq = closed * Math.pow(open / closed, drone.brightness);
     d.filter.frequency.cancelScheduledValues(t);
     d.filter.frequency.setTargetAtTime(freq, t, drone.brightness >= last.brightness ? DRONE_SWELL_SEC : DRONE_FALL_SEC);
+    if (drone.third !== last.third) {
+      d.third.gain.cancelScheduledValues(t);
+      d.third.gain.setTargetAtTime(d.sound.third.gain * drone.third, t, drone.third > last.third ? DRONE_SWELL_SEC : DRONE_FALL_SEC);
+    }
   }
 
   scheduleDronePluck(time: number): void {
@@ -370,6 +437,7 @@ export class AudioEngine implements IAudioEngine {
       }
       return g;
     });
+    const third = this.startThird(ctx, sound.third, oscillators, nodes);
     for (const osc of oscillators) osc.start();
     return {
       oscillators,
@@ -377,11 +445,45 @@ export class AudioEngine implements IAudioEngine {
       filter,
       out,
       pluckIn,
+      third,
       sound,
       pluck: this.buffersOf(ctx, this.theme).pluck,
       nodes: [...oscillators, ...voices, ...nodes],
-      last: { voices: voices.map(() => 0), brightness: 0, pluck: 0 },
+      last: { voices: voices.map(() => 0), brightness: 0, pluck: 0, third: 0 },
     };
+  }
+
+  /**
+   * The held third, silent until the third stage: two detuned oscillators with a vibrato → its level
+   * → its own lowpass → a little dry and fully into the hall. Adds its oscillators and nodes to the lists.
+   */
+  private startThird(ctx: AudioContext, spec: ThirdSpec, oscillators: OscillatorNode[], nodes: AudioNode[]): GainNode {
+    const level = ctx.createGain();
+    level.gain.value = 0;
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.frequency.value = spec.cutoff;
+    const dry = ctx.createGain();
+    dry.gain.value = spec.dry;
+    level.connect(tone).connect(dry).connect(this.hitGain!);
+    if (this.droneReverb) tone.connect(this.droneReverb);
+    const vibrato = ctx.createOscillator();
+    vibrato.frequency.value = spec.vibrato.hz;
+    const depth = ctx.createGain();
+    depth.gain.value = spec.vibrato.cents;
+    vibrato.connect(depth);
+    oscillators.push(vibrato);
+    for (const detune of [-spec.detuneCents / 2, spec.detuneCents / 2]) {
+      const osc = ctx.createOscillator();
+      osc.type = spec.type;
+      osc.frequency.value = THIRD_FREQ;
+      osc.detune.value = detune;
+      depth.connect(osc.detune);
+      osc.connect(level);
+      oscillators.push(osc);
+    }
+    nodes.push(level, tone, dry, depth);
+    return level;
   }
 
   /** Fades the drone out and stops it once it is inaudible; the hall rings on by itself. */
@@ -391,7 +493,7 @@ export class AudioEngine implements IAudioEngine {
     if (!ctx || !d) return;
     this.drone = null;
     const t = ctx.currentTime;
-    for (const g of [d.out, d.pluckIn]) {
+    for (const g of [d.out, d.pluckIn, d.third]) {
       g.gain.cancelScheduledValues(t);
       g.gain.setTargetAtTime(0, t, DRONE_RELEASE_SEC);
     }

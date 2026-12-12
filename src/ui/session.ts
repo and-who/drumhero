@@ -3,7 +3,16 @@
 import type { GameFrame, IAudioEngine, InputAdapter, RawHit, SequencerOptions } from '../core/contracts';
 import { ANNOUNCE_BARS, Challenge, CHALLENGE_MAX_BPM, CHALLENGE_MIN_BPM, challengeStages } from '../core/challenge';
 import { passHighscores, type ChallengeBests } from '../core/scores';
-import { comboDrone, comboGuideVolume, comboReverb, emptyCombo, updateCombo, type Combo } from '../core/combo';
+import {
+  comboDrone,
+  comboEcho,
+  comboGuideVolume,
+  comboReverb,
+  emptyCombo,
+  updateCombo,
+  updateFullBars,
+  type Combo,
+} from '../core/combo';
 import { Judge } from '../core/judge';
 import { windowsOf } from '../core/profiles';
 import { hitGain } from '../core/hitGain';
@@ -44,6 +53,8 @@ const TIMELINE_AHEAD_BARS = 24;
 const ANNOUNCE_FADE_SEC = 0.4;
 /** Bars before a pattern change that are marked on the lanes. */
 const WARNING_BARS = 1;
+/** Longest gap between two scheduler ticks that counts as playing time (longer = paused or a stalled tab). */
+const MAX_TICK_GAP_SEC = 0.25;
 
 /** A stroke as played, for visual feedback. Every stroke counts, matched to a note or not. */
 export interface Stroke {
@@ -70,6 +81,15 @@ export interface Timeline {
   generatedBars: number;
   beatsPerBar: number;
   barStartTime(bar: number): number;
+  /** Where new parts or challenge stages start in a generated bar (0..1 of the bar) and their names. */
+  partStarts(bar: number): readonly PartStart[];
+}
+
+/** A named part start in a minimap bar. */
+export interface PartStart {
+  /** Position in the bar, 0..1. */
+  frac: number;
+  label: string;
 }
 
 /** Stretch of the timeline before a pattern change, marked on the lanes like the notes. */
@@ -80,6 +100,12 @@ export interface PatternWarning {
   end: number;
   /** True if the tempo drops at the change. */
   slower: boolean;
+}
+
+/** A solo bar on the clock. */
+export interface SoloSpan {
+  start: number;
+  end: number;
 }
 
 /** A coming change of pattern or tempo, for the announcement text that swells until it happens. */
@@ -112,6 +138,8 @@ export interface SessionFrame extends GameFrame {
   patternMarkers: readonly PatternMarker[];
   /** Pattern changes whose warning stretch overlaps the render window. */
   patternWarnings: readonly PatternWarning[];
+  /** Solo bars (nothing to play, nothing judged) that overlap the render window. */
+  soloSpans: readonly SoloSpan[];
   /** Timing windows of the run (for the per-hand timing meters). */
   windows: TimingWindows;
   /** Where the run is: bar and fraction of it played (0 during a count-in); null before the start. */
@@ -206,6 +234,9 @@ export class GameSession {
    * The renderer keeps its own for the meter.
    */
   private combo: Combo | null = null;
+  /** Bars the combo meter has been full in a row (third drone stage), and the clock time of the last tick. */
+  private comboFullBars = 0;
+  private lastTickAt: number | null = null;
   private startedAt = '';
   private countInTime = Infinity;
   private strokes: Stroke[] = [];
@@ -216,6 +247,8 @@ export class GameSession {
   /** Note index → index of the matching timeline note. */
   private readonly timelineIndex = new Map<number, number>();
   private readonly timelineJudged = new Map<number, Judgement>();
+  /** Part starts per generated timeline bar (generated bars never change). */
+  private readonly timelinePartStarts = new Map<number, PartStart[]>();
   private pausedAt: { bar: number; frac: number } | null = null;
   /** Challenge runs: plans the bars while playing. */
   private challenge: Challenge | null = null;
@@ -393,6 +426,7 @@ export class GameSession {
         timeline: null,
         patternMarkers: [],
         patternWarnings: [],
+        soloSpans: [],
         windows: windowsOf(settings),
         position: null,
         paused: false,
@@ -433,6 +467,7 @@ export class GameSession {
       timeline: this.timeline(),
       patternMarkers: seq.patternMarkers(now - PAST_VISIBLE_SEC, now + leadTimeSec),
       patternWarnings: this.patternWarnings(seq, now, leadTimeSec),
+      soloSpans: seq.soloSpans(now - PAST_VISIBLE_SEC, now + leadTimeSec),
       windows: windowsOf(settings),
       position,
       paused,
@@ -505,7 +540,18 @@ export class GameSession {
       generatedBars: this.timelineBars,
       beatsPerBar: (pattern.timeSignature[0] * 4) / pattern.timeSignature[1],
       barStartTime: (bar) => preview.barStartTime(bar),
+      partStarts: (bar) => this.partStarts(preview, bar),
     };
+  }
+
+  private partStarts(preview: Sequencer, bar: number): PartStart[] {
+    if (bar >= this.timelineBars) return [];
+    let starts = this.timelinePartStarts.get(bar);
+    if (!starts) {
+      starts = preview.partStarts(bar);
+      this.timelinePartStarts.set(bar, starts);
+    }
+    return starts;
   }
 
   /** Generates the preview up to TIMELINE_AHEAD_BARS past `bar` (fixed runs: up to the end). */
@@ -558,7 +604,7 @@ export class GameSession {
     if (this.state !== 'running' || !this.judge) return;
     const { audio, settings } = this.opts;
     // Sound first: latency matters more than anything else here.
-    audio.playHit(hitGain(raw.velocity), this.combo ? comboReverb(this.combo) : 0);
+    audio.playHit(hitGain(raw.velocity), this.combo ? comboReverb(this.combo) : 0, this.combo ? comboEcho(this.combo) : 0);
     const hit: Hit = {
       hand: raw.hand,
       time: audio.perfToAudioTime(raw.perfTimeMs) - calibrationFor(settings, kind) / 1000,
@@ -605,9 +651,19 @@ export class GameSession {
     for (const j of this.judge.advance(now)) this.record(j);
     if (this.challenge) this.reportBars(now - missSec);
     // Only while running: pausing or stopping cancels the scheduled sounds, which fades the drone out.
-    if (this.combo) audio.setDrone(comboDrone(this.combo));
-    // Challenge: the click and preview fade out as the combo rises, the player has to keep the time.
-    if (this.combo && this.challenge) audio.setGuideLevel(comboGuideVolume(this.combo));
+    if (this.combo) {
+      const bpm = seq.bpmAt(now);
+      const [num, den] = this.opts.pattern.timeSignature;
+      const barSec = (((num * 4) / den) * 60) / bpm;
+      // A pause (or a stalled tab) does not count as time at a full meter.
+      const elapsed = this.lastTickAt === null ? 0 : Math.min(now - this.lastTickAt, MAX_TICK_GAP_SEC);
+      this.comboFullBars = updateFullBars(this.comboFullBars, this.combo, elapsed / barSec);
+      audio.setDrone(comboDrone(this.combo, this.comboFullBars));
+      audio.setEchoTime(60 / bpm / 4);
+    }
+    this.lastTickAt = now;
+    // Challenge (expert): the click and preview fade out as the combo rises, the player has to keep the time.
+    if (this.combo && this.challenge) audio.setGuideLevel(comboGuideVolume(this.combo, settings.profile));
 
     if (this.opts.mode === 'fixed' && now > seq.endTime + missSec) this.finish();
   };
@@ -669,7 +725,7 @@ export class GameSession {
     const judgements = [...judge.judgements];
     const challenge = this.challenge?.result();
     const record: RunRecord = {
-      formatVersion: 3,
+      formatVersion: 4,
       id: crypto.randomUUID(),
       profile: this.opts.settings.profile,
       patternId: pattern.id,

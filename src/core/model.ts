@@ -92,7 +92,13 @@ export interface ScheduledNote {
   bpm: number;
 }
 
-/** One part of a composed song: a rudiment or custom pattern, played `repeats` times in a row. */
+/**
+ * Pattern id of a solo part: one bar without notes where the player plays freely and nothing is
+ * judged. It leads into the next part; in a challenge it moves on after its bar. See core/composedSong.ts.
+ */
+export const SOLO_PART_ID = 'solo';
+
+/** One part of a composed song: a rudiment or custom pattern (or a solo), played `repeats` times in a row. */
 export interface SongPart {
   patternId: string;
   repeats: number;
@@ -137,12 +143,13 @@ export interface Hit {
   source: InputKind;
 }
 
-export type Grade = 'perfect' | 'good' | 'miss' | 'wrongHand';
+/** A stroke with the wrong hand is a miss (FR-22). */
+export type Grade = 'perfect' | 'good' | 'miss';
 
 export interface Judgement {
   noteIndex: number;
   grade: Grade;
-  /** hit.time - note.time in ms; null for a miss without any hit. Negative = early. */
+  /** hit.time - note.time in ms; null for a miss without any hit or with the wrong hand. Negative = early. */
   offsetMs: number | null;
   hit: Hit | null;
 }
@@ -183,7 +190,7 @@ export interface TempoSummary {
 export interface RunSummary {
   totalNotes: number;
   counts: Record<Grade, number>;
-  /** Weighted accuracy 0..100 (perfect 100, good 70, miss/wrongHand 0). */
+  /** Weighted accuracy 0..100 (perfect 100, good 70, miss 0). */
   accuracy: number;
   tier: Tier;
   timing: { L: HandTiming; R: HandTiming };
@@ -241,8 +248,9 @@ export interface ChallengeResult {
  * v2: `challenge` is the highest level passed; v1 stored the highest one played and drops it on load.
  * v3: `profile`; older runs were played on intermediate.
  */
+/** v4: the grade `wrongHand` is gone, such judgements are misses. */
 export interface RunRecord {
-  formatVersion: 3;
+  formatVersion: 4;
   id: string;
   profile: ProfileId;
   patternId: string;

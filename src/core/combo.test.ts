@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { comboDrone, comboGuideVolume, comboIntensity, comboReverb, emptyCombo, notePhase, updateCombo, type Combo } from './combo';
+import {
+  comboDrone,
+  comboEcho,
+  comboGuideVolume,
+  comboIntensity,
+  comboReverb,
+  emptyCombo,
+  notePhase,
+  updateCombo,
+  updateFullBars,
+  type Combo,
+} from './combo';
 import type { Grade, ScheduledNote } from './model';
 
 const play = (grades: Grade[], from: Combo = emptyCombo()) => grades.reduce(updateCombo, from);
@@ -25,19 +36,24 @@ describe('combo', () => {
     expect(after.streak).toBe(0);
   });
 
-  it('drops hard on a miss or the wrong hand, but never below 0', () => {
+  it('drops hard on a miss, but never below 0', () => {
     const full = play(Array(20).fill('perfect'));
     expect(updateCombo(full, 'miss').level).toBeCloseTo(0.65);
-    expect(updateCombo(full, 'wrongHand').level).toBeCloseTo(0.8);
     expect(play(['miss', 'miss'], full).level).toBeCloseTo(0.3);
     expect(updateCombo(emptyCombo(), 'miss').level).toBe(0);
   });
 
-  it('fades the guide sounds out as the meter fills, silent at full', () => {
-    expect(comboGuideVolume(emptyCombo())).toBe(1);
-    expect(comboGuideVolume(play(Array(10).fill('perfect')))).toBeCloseTo(0.5);
-    expect(comboGuideVolume(play(Array(20).fill('perfect')))).toBe(0);
-    expect(comboGuideVolume(updateCombo(play(Array(20).fill('perfect')), 'miss'))).toBeCloseTo(0.35);
+  it('fades the guide sounds out as the meter fills on expert, silent at full', () => {
+    expect(comboGuideVolume(emptyCombo(), 'expert')).toBe(1);
+    expect(comboGuideVolume(play(Array(10).fill('perfect')), 'expert')).toBeCloseTo(0.5);
+    expect(comboGuideVolume(play(Array(20).fill('perfect')), 'expert')).toBe(0);
+    expect(comboGuideVolume(updateCombo(play(Array(20).fill('perfect')), 'miss'), 'expert')).toBeCloseTo(0.35);
+  });
+
+  it('keeps the guide sounds at full volume below the expert profile', () => {
+    const full = play(Array(20).fill('perfect'));
+    expect(comboGuideVolume(full, 'beginner')).toBe(1);
+    expect(comboGuideVolume(full, 'intermediate')).toBe(1);
   });
 
   it('scales the effects with the level and pulses on the note', () => {
@@ -87,7 +103,7 @@ describe('comboReverb', () => {
 
 describe('comboDrone', () => {
   it('is silent below the effect threshold', () => {
-    expect(comboDrone(emptyCombo())).toEqual({ voices: [0, 0, 0, 0], brightness: 0, pluck: 0 });
+    expect(comboDrone(emptyCombo())).toEqual({ voices: [0, 0, 0, 0], brightness: 0, pluck: 0, third: 0 });
   });
 
   it('adds voices one by one as the combo rises', () => {
@@ -95,7 +111,7 @@ describe('comboDrone', () => {
     expect(playing(0.2)).toBe(1);
     expect(playing(0.45)).toBe(2);
     expect(playing(0.7)).toBe(3);
-    expect(comboDrone({ level: 1, streak: 20 })).toEqual({ voices: [1, 1, 1, 1], brightness: 1, pluck: 1 });
+    expect(comboDrone({ level: 1, streak: 20 })).toEqual({ voices: [1, 1, 1, 1], brightness: 1, pluck: 1, third: 0 });
   });
 
   it('adds the plucked tone as a second stage at a high combo', () => {
@@ -104,11 +120,36 @@ describe('comboDrone', () => {
     expect(comboDrone({ level: 0.9, streak: 18 }).pluck).toBe(1);
   });
 
+  it('adds the held third as a third stage after two bars at a full meter', () => {
+    const full = play(Array(20).fill('perfect'));
+    expect(full.level).toBeCloseTo(1);
+    let bars = 0;
+    bars = updateFullBars(bars, full, 1.5);
+    expect(comboDrone(full, bars).third).toBe(0);
+    bars = updateFullBars(bars, full, 0.5);
+    expect(comboDrone(full, bars).third).toBe(1);
+    const missed = updateCombo(full, 'miss');
+    bars = updateFullBars(bars, missed, 0.1);
+    expect(bars).toBe(0);
+    expect(comboDrone(missed, bars).third).toBe(0);
+  });
+
   it('loses voices and brightness after a miss', () => {
     const full = play(Array(20).fill('perfect'));
     const after = comboDrone(updateCombo(full, 'miss'));
     expect(after.voices[3]).toBe(0);
     expect(after.pluck).toBe(0);
     expect(after.brightness).toBeLessThan(1);
+  });
+});
+
+describe('comboEcho', () => {
+  it('echoes the strokes only at a full meter', () => {
+    expect(comboEcho(emptyCombo())).toBe(0);
+    expect(comboEcho({ level: 0.95, streak: 19 })).toBe(0);
+    const full = play(Array(20).fill('perfect'));
+    expect(comboEcho(full)).toBeGreaterThan(0);
+    expect(comboEcho(full)).toBeLessThan(0.2);
+    expect(comboEcho(updateCombo(full, 'good'))).toBe(0);
   });
 });

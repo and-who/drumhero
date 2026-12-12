@@ -1,11 +1,11 @@
 import { summarizeTempo, timingPoint, type TimingPoint } from './tempoFit';
 import type { BarStats, Grade, Hand, HandTiming, Judgement, RunSummary, ScheduledNote, Settings, Tier } from './model';
 
-const WEIGHTS: Record<Grade, number> = { perfect: 100, good: 70, miss: 0, wrongHand: 0 };
+const WEIGHTS: Record<Grade, number> = { perfect: 100, good: 70, miss: 0 };
 
 /** Weighted accuracy over all notes (unjudged notes count as 0), tier, counts, per-hand timing and played tempo. */
 export function summarize(judgements: readonly Judgement[], notes: readonly ScheduledNote[]): RunSummary {
-  const counts: Record<Grade, number> = { perfect: 0, good: 0, miss: 0, wrongHand: 0 };
+  const counts: Record<Grade, number> = { perfect: 0, good: 0, miss: 0 };
   const offsets: Record<Hand, number[]> = { L: [], R: [] };
   const noteOf = new Map(notes.map((n) => [n.index, n]));
   const timingPoints: TimingPoint[] = [];
@@ -45,7 +45,7 @@ export function barStats(judgements: readonly Judgement[], notes: readonly Sched
   const stats: BarStats[] = Array.from({ length: bars }, (_, bar) => ({
     bar,
     totalNotes: 0,
-    counts: { perfect: 0, good: 0, miss: 0, wrongHand: 0 },
+    counts: { perfect: 0, good: 0, miss: 0 },
     accuracy: null,
   }));
   const points = new Array<number>(bars).fill(0);
@@ -75,6 +75,19 @@ export const TIER_MIN: readonly { tier: Tier; min: number }[] = [
 
 export function tierFor(accuracy: number): Tier {
   return TIER_MIN.find((t) => accuracy >= t.min)?.tier ?? 'C';
+}
+
+/** Lowest tempo (inclusive, BPM) of each tier for challenge highscores, best tier first. Same for all profiles and patterns. */
+export const BPM_TIER_MIN: readonly { tier: Tier; min: number }[] = [
+  { tier: 'S', min: 130 },
+  { tier: 'A', min: 110 },
+  { tier: 'B', min: 90 },
+  { tier: 'C', min: 0 },
+];
+
+/** Tier of a challenge tempo, so BPM highscores get the tier colors. */
+export function bpmTier(bpm: number): Tier {
+  return BPM_TIER_MIN.find((t) => Math.round(bpm) >= t.min)?.tier ?? 'C';
 }
 
 /** True if tier `a` is better than tier `b`. */

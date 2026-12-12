@@ -1,6 +1,15 @@
 import type { ISequencer, SequencerOptions } from './contracts';
 import { clicksPerBeat } from './clickGrid';
-import type { BarPlan, Pattern, PatternMarker, PatternSection, PlannedChange, ScheduledClick, ScheduledNote } from './model';
+import {
+  SOLO_PART_ID,
+  type BarPlan,
+  type Pattern,
+  type PatternMarker,
+  type PatternSection,
+  type PlannedChange,
+  type ScheduledClick,
+  type ScheduledNote,
+} from './model';
 
 const EPS = 1e-9;
 
@@ -122,6 +131,36 @@ export class Sequencer implements ISequencer {
       for (const c of found.values()) if (c.time >= fromTime && c.time <= toTime) out.push(c);
     });
     return out.sort((a, b) => a.time - b.time);
+  }
+
+  /**
+   * Named part starts (new parts of a composed song, challenge stages) in bar `bar`, as a fraction
+   * 0..1 of the bar. Only looks at this bar: in a challenge it does not plan the next one.
+   */
+  partStarts(bar: number): Array<{ frac: number; label: string }> {
+    const start = this.barStart(bar);
+    const end = this.barStart(bar + 1);
+    return this.barMarkers(bar)
+      .filter((m) => m.partStart && m.label !== null)
+      .map((m) => ({ frac: (m.time - start) / (end - start), label: m.label as string }));
+  }
+
+  /** Solo bars (solo parts of a composed song, solo stages of a challenge) that overlap [fromTime, toTime]. */
+  soloSpans(fromTime: number, toTime: number): Array<{ start: number; end: number }> {
+    const out: Array<{ start: number; end: number }> = [];
+    this.forBars(fromTime, toTime, (bar) => {
+      if (this.isSoloBar(bar)) out.push({ start: this.barStart(bar), end: this.barStart(bar + 1) });
+    });
+    return out;
+  }
+
+  private isSoloBar(bar: number): boolean {
+    const { pattern, offset, plan } = this.content(bar);
+    if (plan) return plan.pattern.id === SOLO_PART_ID;
+    const at = offset % pattern.lengthBeats;
+    let section: PatternSection | undefined;
+    for (const s of pattern.sections ?? []) if (s.at <= at + EPS) section = s;
+    return section?.patternId === SOLO_PART_ID;
   }
 
   /** Calls `fn` for every bar that overlaps [fromTime, toTime], in order. */

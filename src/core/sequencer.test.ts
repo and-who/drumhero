@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RUDIMENTS } from './rudiments';
 import { Sequencer } from './sequencer';
+import { Challenge } from './challenge';
 import { buildSongPattern } from './composedSong';
 import type { BarPlan, Pattern } from './model';
 
@@ -229,5 +230,20 @@ describe('Sequencer', () => {
     seq.setTempoShift(0);
     expect(seq.firstBarTime).toBe(2);
     expect(seq.notesUntil(Infinity).map((n) => n.bpm)).toEqual([...Array(16).fill(120)]);
+  });
+
+  it('names the part starts of a bar without planning the next challenge bar', () => {
+    const para = byId('single-paradiddle');
+    const challenge = new Challenge([single, para], 80, { upAccuracy: 90, holdBars: 4, stepBpm: 5 });
+    let asked = -1;
+    const plan = (b: number) => {
+      asked = Math.max(asked, b);
+      return challenge.plan(b);
+    };
+    const seq = new Sequencer({ pattern: single, bpm: 80, startTime: 0, bars: null, clickGrid: 'quarter', plan });
+    expect(seq.partStarts(0)).toEqual([{ frac: 0, label: 'Single Stroke Roll' }]);
+    expect(seq.partStarts(2)).toEqual([]);
+    expect(asked).toBe(2);
+    expect(challenge.plannedBars).toBe(3);
   });
 });

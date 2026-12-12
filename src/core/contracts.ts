@@ -144,8 +144,13 @@ export interface IAudioEngine {
   outputLatency(): number;
   /** Schedules a click sound at clock time `time`. */
   scheduleClick(click: ScheduledClick): void;
-  /** Plays the theme's stroke sound immediately at gain 0..1 (see core/hitGain), with a reverb send 0..1 (default dry). */
-  playHit(gain: number, reverb?: number): void;
+  /**
+   * Plays the theme's stroke sound immediately at gain 0..1 (see core/hitGain), with a reverb send
+   * and an echo send 0..1 (default dry).
+   */
+  playHit(gain: number, reverb?: number, echo?: number): void;
+  /** Delay of the combo echo in s (a 16th at the current tempo). */
+  setEchoTime(seconds: number): void;
   /** Switches stroke sound, drone and pluck to those of the theme; a drone already playing keeps its sound. */
   setTheme(theme: ThemeId): void;
   /**

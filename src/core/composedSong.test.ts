@@ -11,7 +11,7 @@ import {
   validateComposedSong,
   type SongDraft,
 } from './composedSong';
-import type { ComposedSong, Pattern } from './model';
+import { SOLO_PART_ID, type ComposedSong, type Pattern } from './model';
 import { RUDIMENTS } from './rudiments';
 import { Sequencer } from './sequencer';
 
@@ -156,5 +156,54 @@ describe('draftToSong and validation', () => {
     expect(validateComposedSong(null)).not.toEqual([]);
     expect(validateComposedSong({ ...song([]), id: 'custom-1' })).toContain('Song has no valid id.');
     expect(validateComposedSong(song([{ patternId: single.id, repeats: 0 }]))).toContain(`Repeats must be 1 to ${MAX_REPEATS}.`);
+  });
+});
+
+describe('solo parts', () => {
+  const solo = { patternId: SOLO_PART_ID, repeats: 1 };
+
+  it('adds a solo once, never two in a row, and keeps it at one play', () => {
+    const d = withParts(single.id, SOLO_PART_ID, SOLO_PART_ID, paradiddle.id);
+    expect(d.parts).toEqual([{ patternId: single.id, repeats: 1 }, solo, { patternId: paradiddle.id, repeats: 1 }]);
+    expect(setRepeats(d, 1, 3).parts[1].repeats).toBe(1);
+  });
+
+  it('plays one empty bar in the song\'s time signature, marked as a part', () => {
+    const p = build([{ patternId: waltz.id, repeats: 1 }, solo, { patternId: waltz.id, repeats: 2 }]);
+    expect(p.lengthBeats).toBe(12);
+    expect(p.notes.map((n) => n.at)).toEqual([0, 6, 9]);
+    expect(p.sections?.map((s) => [s.at, s.name, s.patternId])).toEqual([
+      [0, 'Waltz', waltz.id],
+      [3, 'Solo', SOLO_PART_ID],
+      [6, 'Waltz', waltz.id],
+      [9, 'Waltz', waltz.id],
+    ]);
+    expect(p.subdivision).toBe(waltz.subdivision);
+  });
+
+  it('may start a song, but a song of solos only is rejected', () => {
+    expect(build([solo, { patternId: single.id, repeats: 1 }]).sections?.[0].name).toBe('Solo');
+    const r = draftToSong({ id: null, name: 'Solo', parts: [solo] }, 'composed-x', '2026-01-01T00:00:00.000Z', lookup);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors).toContain('A song needs at least one pattern besides solos.');
+  });
+
+  it('counts parts with solos when reporting a part', () => {
+    const r = buildSongPattern(song([{ patternId: single.id, repeats: 1 }, solo, { patternId: waltz.id, repeats: 1 }]), lookup);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join(' ')).toContain('Part 3:');
+  });
+
+  it('rejects a stored solo played more than once', () => {
+    expect(validateComposedSong(song([{ patternId: single.id, repeats: 1 }, { ...solo, repeats: 2 }]))).toContain('A solo is played once.');
+  });
+
+  it('tells the sequencer which bars are solos', () => {
+    const p = build([{ patternId: single.id, repeats: 1 }, solo, { patternId: single.id, repeats: 1 }]);
+    const seq = new Sequencer({ pattern: p, bpm: 60, startTime: 0, bars: 3, clickGrid: 'quarter' });
+    // Count-in 0..4 s, then one bar per 4 s.
+    expect(seq.soloSpans(0, Infinity)).toEqual([{ start: 8, end: 12 }]);
+    expect(seq.soloSpans(0, 7)).toEqual([]);
+    expect(seq.notesUntil(Infinity).map((n) => n.bar)).not.toContain(1);
   });
 });

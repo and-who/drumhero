@@ -19,7 +19,9 @@ import {
   firstNoteOfBar,
   type Announcement,
   type HighscoreFlash,
+  type PartStart,
   type PatternWarning,
+  type SoloSpan,
   type Stroke,
   type Timeline,
 } from './session';
@@ -32,6 +34,7 @@ type RenderFrame = GameFrame & {
   timeline?: Timeline | null;
   patternMarkers?: readonly PatternMarker[];
   patternWarnings?: readonly PatternWarning[];
+  soloSpans?: readonly SoloSpan[];
   windows?: TimingWindows;
   position?: { bar: number; frac: number } | null;
   paused?: boolean;
@@ -64,7 +67,6 @@ const GRADE_LABEL: Record<Grade, string> = {
   perfect: 'Perfect',
   good: 'Good',
   miss: 'Miss',
-  wrongHand: 'Wrong hand',
 };
 
 /** Seconds a judged note takes to fade out after its time passed. */
@@ -108,7 +110,9 @@ const ANNOUNCE_MIN_PX = 16;
 const ANNOUNCE_MAX_PX = 56;
 const ANNOUNCE_FADE_SEC = 0.4;
 /** Opacity of the warning tint on the lanes at the pattern change (it fades in toward it). */
-const WARNING_ALPHA = 0.2;
+const WARNING_ALPHA = 0.35;
+/** Tint of the lanes over a solo bar. */
+const SOLO_ALPHA = 0.14;
 /** Seconds the new-highscore flash stays visible. */
 const HIGHSCORE_FLASH_SEC = 2.8;
 
@@ -345,6 +349,7 @@ function render(
     ctx.fillText(hand, lanes.x(hand, hitY + 50) + lanes.w(hitY + 50) / 2, hitY + 50);
   }
 
+  drawSoloSpans(ctx, f, lanes, h, yOf, theme);
   drawPatternWarnings(ctx, f, lanes, h, yOf, theme);
   drawStrokeFlashes(ctx, f, lanes, hitY, theme);
   drawPatternMarkers(ctx, f, lanes, hitY, yOf, theme);
@@ -705,6 +710,46 @@ function drawPatternMarkers(
 }
 
 /**
+ * Solo bars: the lanes are tinted over the whole bar and "SOLO" moves down with it, so the player
+ * sees the bar to play freely coming and knows nothing is judged there.
+ */
+function drawSoloSpans(
+  ctx: CanvasRenderingContext2D,
+  f: RenderFrame,
+  lanes: Lanes,
+  bottom: number,
+  yOf: (t: number) => number,
+  theme: GameTheme,
+): void {
+  if (f.countIn) return;
+  for (const s of f.soloSpans ?? []) {
+    const y0 = Math.max(-LANE_ENTRY_PX, yOf(s.end));
+    const y1 = Math.min(bottom, yOf(s.start));
+    if (y1 <= y0) continue;
+    ctx.save();
+    ctx.globalAlpha = SOLO_ALPHA;
+    ctx.fillStyle = theme.accentRing;
+    for (const hand of ['L', 'R'] as const) {
+      lanePath(ctx, lanes, hand, y0, y1);
+      ctx.fill();
+    }
+    // The label sits in the middle of the visible part of the bar, across both lanes.
+    const y = Math.max(y0 + 40, Math.min(y1 - 40, (y0 + y1) / 2));
+    const left = lanes.x('L', y);
+    const right = lanes.x('R', y) + lanes.w(y);
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = theme.text;
+    ctx.shadowColor = theme.accentRing;
+    ctx.shadowBlur = theme.glow;
+    ctx.font = `700 ${Math.round(Math.min(64, (right - left) / 4))}px ${theme.fontDisplay}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SOLO', (left + right) / 2, y);
+    ctx.restore();
+  }
+}
+
+/**
  * A faint tint on the lanes before a pattern change. It sits on the timeline like the notes: it
  * slides in from the top, moves down with them past the hit line and ends on the change line.
  */
@@ -739,6 +784,7 @@ function drawPatternWarning(
   // Fades in from its start to the change line; spanning the whole zone, the fade moves with it.
   const tint = ctx.createLinearGradient(0, yStart, 0, yEnd);
   tint.addColorStop(0, 'transparent');
+  tint.addColorStop(0.5, color);
   tint.addColorStop(1, color);
   ctx.globalAlpha = WARNING_ALPHA;
   ctx.fillStyle = tint;
@@ -966,8 +1012,7 @@ function updateMeters(meters: Meters, f: RenderFrame): void {
     const hand = note?.hand;
     if (!hand) continue;
     meters.feedback[hand] = { judgement: j, at: f.now };
-    const offsetMs = j.grade === 'wrongHand' ? null : j.offsetMs;
-    meters.hands[hand] = updateHandMeter(meters.hands[hand], j.grade, offsetMs, f.now);
+    meters.hands[hand] = updateHandMeter(meters.hands[hand], j.grade, j.offsetMs, f.now);
   }
   meters.seen = new Set(f.recent.map((j) => j.noteIndex));
 }
@@ -1185,6 +1230,7 @@ function drawMinimap(
   }
 
   const layout: MinimapLayout = { x: box.x - 6, w: box.w + 12, rows: [] };
+  const partRows: Array<{ bar: number; y: number; ty: number; trackH: number }> = [];
   let y = box.y + headerH;
   for (let bar = start; bar < end; bar++) {
     const isCur = bar === cur;
@@ -1192,6 +1238,7 @@ function drawMinimap(
     const h = isCur ? bigH : smallH;
     const ty = y + (isCur ? 8 : 4);
     layout.rows.push({ bar, y, h });
+    partRows.push({ bar, y, ty, trackH });
     drawMinimapRow(ctx, tl, bar, { trackX, trackW, y: ty, trackH }, isCur, isCur ? frac : null, bar === hoverBar, theme);
     // Row frame for the current bar and the hovered one.
     if (isCur || bar === hoverBar) {
@@ -1203,6 +1250,8 @@ function drawMinimap(
     }
     y += h;
   }
+  // On top of the rows, so the labels are not covered by the next row.
+  for (const r of partRows) drawMinimapPartStarts(ctx, tl.partStarts(r.bar), { trackX, trackW, ...r }, theme);
 
   // Legend and hint
   const legendY = y + 10;
@@ -1229,6 +1278,56 @@ function drawMinimap(
   }
   ctx.fillText('Click a bar to practice from there', box.x, legendY + 20);
   return layout;
+}
+
+/**
+ * Where a new part or challenge stage starts, like the part markers on the lanes: a line across the
+ * row (on its top edge at a bar start, through the tracks otherwise) with the part's name.
+ */
+function drawMinimapPartStarts(
+  ctx: CanvasRenderingContext2D,
+  starts: readonly PartStart[],
+  r: { trackX: number; trackW: number; y: number; ty: number; trackH: number },
+  theme: GameTheme,
+): void {
+  if (starts.length === 0) return;
+  ctx.save();
+  ctx.font = `700 10px ${theme.fontUi}`;
+  ctx.textBaseline = 'middle';
+  for (const s of starts) {
+    ctx.strokeStyle = theme.text;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    let labelX: number;
+    let labelY: number;
+    if (s.frac < 1e-6) {
+      const ly = Math.round(r.y) + 1;
+      ctx.moveTo(r.trackX - 32, ly);
+      ctx.lineTo(r.trackX + r.trackW, ly);
+      labelX = r.trackX + r.trackW;
+      labelY = ly;
+    } else {
+      const x = Math.round(r.trackX + s.frac * r.trackW);
+      ctx.moveTo(x, r.ty - 3);
+      ctx.lineTo(x, r.ty + r.trackH * 2 + 5);
+      labelX = Math.min(r.trackX + r.trackW, x + ctx.measureText(`▶ ${s.label}`).width + 10);
+      labelY = r.ty - 3;
+    }
+    ctx.stroke();
+    // Name in a pill at the end of the line, right-aligned.
+    const text = `▶ ${s.label}`;
+    const w = Math.min(r.trackW, ctx.measureText(text).width + 10);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = theme.text;
+    ctx.beginPath();
+    ctx.roundRect(labelX - w, labelY - 7, w, 14, 7);
+    ctx.fill();
+    ctx.fillStyle = theme.bgTop;
+    ctx.textAlign = 'left';
+    ctx.fillText(text, labelX - w + 5, labelY + 0.5, w - 10);
+  }
+  ctx.restore();
 }
 
 /** One minimap row: bar number, a track per hand with the bar's notes and, for the current bar, the playhead. */
