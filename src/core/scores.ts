@@ -122,6 +122,13 @@ export function highscore(entries: readonly ScoreEntry[]): ScoreEntry | null {
   return best;
 }
 
+/** Mean highscore accuracy over the given patterns that have one; null if none was played yet. */
+export function averageHighscore(book: ScoreBook, patternIds: readonly string[]): { accuracy: number | null; played: number } {
+  const bests = patternIds.flatMap((id) => highscore(book.get(id) ?? []) ?? []);
+  const accuracy = bests.length ? bests.reduce((sum, e) => sum + e.accuracy, 0) / bests.length : null;
+  return { accuracy, played: bests.length };
+}
+
 /** The attempt with the longest combo; on a tie the earliest one. Null without attempts or if none had a perfect stroke. */
 export function maxComboHighscore(entries: readonly ScoreEntry[]): ScoreEntry | null {
   let best: ScoreEntry | null = null;

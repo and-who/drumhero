@@ -3,7 +3,7 @@
 
 export type Hand = 'L' | 'R';
 
-/** Grace notes (flam/drag) are modeled and displayed, but not judged in the prototype. */
+/** Grace notes (flam/drag): their strokes are accepted without counting against the main note, but not graded. */
 export interface GraceNote {
   type: 'flam' | 'drag';
   hand: Hand;

@@ -5,6 +5,11 @@ import type { Grade, Hit, Judgement, ScheduledNote, TimingWindows } from './mode
  * Matches hits to the nearest unjudged note whose window contains them.
  * Each side of a note's window is clamped to half the gap to the neighbor note
  * (either hand); neighbors at the same time are skipped for clamping.
+ *
+ * Grace notes (flam: 1 stroke, drag: 2) are not graded, but their strokes must not count against
+ * the main note. With a known hand, strokes of the grace hand are absorbed by the main note. With
+ * an unknown hand, an early hit is held back: if more strokes follow, it was a grace stroke and the
+ * last one is the main stroke; if none follows, it is judged when the note's window ends.
  */
 export class Judge implements IJudge {
   readonly judgements: Judgement[] = [];
@@ -12,6 +17,10 @@ export class Judge implements IJudge {
 
   private readonly notes: ScheduledNote[] = [];
   private readonly judged: boolean[] = [];
+  /** Grace strokes still expected per note. */
+  private readonly graceLeft: number[] = [];
+  /** Early hit of unknown hand held back per note (it may still turn out to be a grace stroke). */
+  private readonly pending: Array<Hit | null> = [];
   /** Position (in `notes`) of the first unjudged note. */
   private first = 0;
 
@@ -24,6 +33,8 @@ export class Judge implements IJudge {
     for (const n of notes) {
       this.notes.push(n);
       this.judged.push(false);
+      this.graceLeft.push(n.grace ? (n.grace.type === 'drag' ? 2 : 1) : 0);
+      this.pending.push(null);
     }
   }
 
@@ -54,11 +65,26 @@ export class Judge implements IJudge {
     }
     const note = this.notes[best];
     this.hits.push({ ...hit, noteIndex: note.index });
+    const offsetMs = (hit.time - note.time) * 1000;
+    const handKnown = this.handAware && hit.hand != null;
+    if (this.graceLeft[best] > 0) {
+      if (handKnown && note.grace && hit.hand === note.grace.hand) {
+        this.graceLeft[best]--;
+        return null;
+      }
+      if (!handKnown) {
+        // A held-back hit followed by another one was a grace stroke.
+        if (this.pending[best]) this.graceLeft[best]--;
+        if (offsetMs < 0 && this.graceLeft[best] > 0) {
+          this.pending[best] = hit;
+          return null;
+        }
+      }
+    }
     // The wrong hand is a miss; its offset is the other hand's timing, so it is left out.
     if (this.handAware && hit.hand != null && hit.hand !== note.hand) {
       return this.record(best, { noteIndex: note.index, grade: 'miss', offsetMs: null, hit });
     }
-    const offsetMs = (hit.time - note.time) * 1000;
     return this.record(best, { noteIndex: note.index, grade: this.grade(offsetMs), offsetMs, hit });
   }
 
@@ -68,7 +94,14 @@ export class Judge implements IJudge {
       if (this.judged[i]) continue;
       // Window ends are monotonic in note order, so we can stop at the first open one.
       if (this.notes[i].time + this.lateMs(i) / 1000 >= now) break;
-      out.push(this.record(i, { noteIndex: this.notes[i].index, grade: 'miss', offsetMs: null, hit: null }));
+      const note = this.notes[i];
+      const hit = this.pending[i];
+      if (hit) {
+        const offsetMs = (hit.time - note.time) * 1000;
+        out.push(this.record(i, { noteIndex: note.index, grade: this.grade(offsetMs), offsetMs, hit }));
+      } else {
+        out.push(this.record(i, { noteIndex: note.index, grade: 'miss', offsetMs: null, hit: null }));
+      }
     }
     return out;
   }
@@ -79,10 +112,14 @@ export class Judge implements IJudge {
       if (!this.judged[i]) continue;
       this.notes[k] = this.notes[i];
       this.judged[k] = true;
+      this.graceLeft[k] = this.graceLeft[i];
+      this.pending[k] = null;
       k++;
     }
     this.notes.length = k;
     this.judged.length = k;
+    this.graceLeft.length = k;
+    this.pending.length = k;
     this.first = k;
   }
 

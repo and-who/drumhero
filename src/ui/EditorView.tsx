@@ -334,7 +334,7 @@ export function EditorView({ initial, onSave, onPractice, onCancel, onDirtyChang
       </div>
       <p className="muted small">
         Click a cell to cycle empty → R → L. Keyboard: arrows move, R/L set a stroke, Del/Backspace clear, A accent,
-        F flam, D drag. Grace notes are played by the other hand; they are shown in the game but not judged yet.
+        F flam, D drag. Grace notes are played by the other hand; they do not count against the main stroke but are not graded.
       </p>
 
       <div className="field">

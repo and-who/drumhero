@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pattern, RunRecord } from './model';
 import {
   addToScoreBook,
+  averageHighscore,
   buildScoreBook,
   challengeBests,
   challengeHighscore,
@@ -86,6 +87,21 @@ describe('highscore', () => {
     ]).get('p')!;
     expect(highscore(entries)?.runId).toBe('b');
     expect(highscore([])).toBeNull();
+  });
+});
+
+describe('averageHighscore', () => {
+  it('averages the best run of each played pattern and skips unplayed ones', () => {
+    const book = buildScoreBook([
+      run('a', 'p1', '2026-01-01T00:00:00Z', 60),
+      run('b', 'p1', '2026-01-02T00:00:00Z', 90),
+      run('c', 'p2', '2026-01-03T00:00:00Z', 70),
+    ]);
+    expect(averageHighscore(book, ['p1', 'p2', 'p3'])).toEqual({ accuracy: 80, played: 2 });
+  });
+
+  it('is null when nothing was played', () => {
+    expect(averageHighscore(new Map(), ['p1'])).toEqual({ accuracy: null, played: 0 });
   });
 });
 

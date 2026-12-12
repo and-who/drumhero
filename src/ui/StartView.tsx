@@ -10,10 +10,9 @@ import {
 } from '../core/composedSong';
 import type { ComposedSong, Pattern } from '../core/model';
 import { SUBDIVISIONS, createDraft, draftFromPattern, type Draft } from '../core/patternEditor';
-import { RUDIMENTS } from '../core/rudiments';
-import { challengeHighscore, challengeLevelText, highscore, type ScoreBook } from '../core/scores';
-import { bpmTier } from '../core/summary';
-import { isMidiSupported } from '../platform/midi';
+import { RUDIMENTS, RUDIMENT_TIERS } from '../core/rudiments';
+import { averageHighscore, challengeHighscore, challengeLevelText, highscore, type ScoreBook } from '../core/scores';
+import { bpmTier, tierFor } from '../core/summary';
 import type { RunConfig } from './App';
 import { useConfirm } from './ConfirmDialog';
 import { ScoreHistory } from './ScoreHistory';
@@ -37,12 +36,18 @@ interface Props {
 const MIN_BPM = 20;
 const MAX_BPM = 300;
 
-function midiAvailable(): boolean {
-  try {
-    return isMidiSupported();
-  } catch {
-    return false;
-  }
+/** Both shapes are rendered; the theme shows one of them (lightning bolt or star, see styles.css). */
+function ChallengeIcon() {
+  return (
+    <span className="challenge-icon" aria-hidden="true">
+      <svg className="challenge-icon-bolt" viewBox="0 0 24 24" width="22" height="22">
+        <path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor" />
+      </svg>
+      <svg className="challenge-icon-star" viewBox="0 0 24 24" width="22" height="22">
+        <path d="m12 2 3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.8l-6.3 3.6 1.5-7.1L1.8 9.4 9 8.6z" fill="currentColor" />
+      </svg>
+    </span>
+  );
 }
 
 export function patternMeta(p: Pattern): string {
@@ -152,16 +157,49 @@ function BestChallenge(props: { scores: ScoreBook; id: string }) {
   );
 }
 
-function PatternList<T extends { id: string; name: string }>(props: {
-  title: string;
+interface ItemsProps<T> {
+  label: string;
   patterns: T[];
   selected: string;
   scores: ScoreBook;
   onSelect: (id: string) => void;
-  empty?: string;
   meta: (p: T) => string;
-  action?: ReactNode;
-}) {
+}
+
+function PatternItems<T extends { id: string; name: string }>(props: ItemsProps<T>) {
+  return (
+    <ul className="pattern-list" role="listbox" aria-label={props.label}>
+      {props.patterns.map((p) => (
+        <li
+          key={p.id}
+          role="option"
+          aria-selected={p.id === props.selected}
+          tabIndex={0}
+          data-nav-then=".start-button"
+          className={p.id === props.selected ? 'pattern-item selected' : 'pattern-item'}
+          onClick={() => props.onSelect(p.id)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              props.onSelect(p.id);
+            }
+          }}
+        >
+          <span className="pattern-name">{p.name}</span>
+          <span className="pattern-meta">
+            {props.meta(p)}
+            <BestChallenge scores={props.scores} id={p.id} />
+            <BestTier scores={props.scores} id={p.id} />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PatternList<T extends { id: string; name: string }>(
+  props: Omit<ItemsProps<T>, 'label'> & { title: string; empty?: string; action?: ReactNode },
+) {
   return (
     <section className="library-group">
       {props.action ? (
@@ -173,33 +211,37 @@ function PatternList<T extends { id: string; name: string }>(props: {
         <h2>{props.title}</h2>
       )}
       {props.patterns.length === 0 && props.empty && <p className="muted small">{props.empty}</p>}
-      <ul className="pattern-list" role="listbox" aria-label={props.title}>
-        {props.patterns.map((p) => (
-          <li
-            key={p.id}
-            role="option"
-            aria-selected={p.id === props.selected}
-            tabIndex={0}
-            data-nav-then=".start-button"
-            className={p.id === props.selected ? 'pattern-item selected' : 'pattern-item'}
-            onClick={() => props.onSelect(p.id)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                props.onSelect(p.id);
-              }
-            }}
-          >
-            <span className="pattern-name">{p.name}</span>
-            <span className="pattern-meta">
-              {props.meta(p)}
-              <BestChallenge scores={props.scores} id={p.id} />
-              <BestTier scores={props.scores} id={p.id} />
-            </span>
-          </li>
-        ))}
-      </ul>
+      <PatternItems {...props} label={props.title} />
     </section>
+  );
+}
+
+/** A collapsible tier of rudiments; the head shows the mean highscore of its played patterns. */
+function TierGroup(props: Omit<ItemsProps<Pattern>, 'label' | 'meta'> & { name: string; open: boolean; onToggle: () => void }) {
+  const avg = averageHighscore(props.scores, props.patterns.map((p) => p.id));
+  const total = props.patterns.length;
+  const label =
+    avg.accuracy === null
+      ? `Nothing played yet · ${total} patterns`
+      : `Average highscore ${avg.accuracy.toFixed(1)} % · ${avg.played} of ${total} played`;
+  return (
+    <div className={props.open ? 'tier-group open' : 'tier-group'}>
+      <button className="tier-toggle" aria-expanded={props.open} title={label} onClick={props.onToggle}>
+        <span className="tier-caret" aria-hidden="true">
+          ▸
+        </span>
+        <span className="tier-name">{props.name}</span>
+        <span className="pattern-meta">
+          {avg.played}/{total}
+          {avg.accuracy !== null && (
+            <span className={`tier-average tier-${tierFor(avg.accuracy)}`} aria-label={label}>
+              Ø {avg.accuracy.toFixed(1)} %
+            </span>
+          )}
+        </span>
+      </button>
+      {props.open && <PatternItems {...props} label={props.name} meta={patternMeta} />}
+    </div>
   );
 }
 
@@ -208,9 +250,7 @@ export function StartView(props: Props) {
   const [error, setError] = useState<string | null>(null);
   const confirm = useConfirm();
   const [bpmText, setBpmText] = useState(String(config.bpm));
-  const midiOk = midiAvailable();
-  // Touch pads are shown in the game on touch screens only (see styles.css).
-  const touchOk = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  const [openTiers, setOpenTiers] = useState<ReadonlySet<string>>(new Set());
   const bpm = Number(bpmText);
   const bpmValid = Number.isFinite(bpm) && bpm >= MIN_BPM && bpm <= MAX_BPM;
   const builtIn = RUDIMENTS.find((p) => p.id === config.patternId);
@@ -252,14 +292,25 @@ export function StartView(props: Props) {
     <div className="start-layout">
       <aside className="panel library">
         <h1>Library</h1>
-        <PatternList
-          title="Rudiments"
-          patterns={RUDIMENTS}
-          selected={config.patternId}
-          scores={scores}
-          onSelect={select}
-          meta={patternMeta}
-        />
+        <section className="library-group">
+          <h2>Rudiments</h2>
+          {RUDIMENT_TIERS.map((t) => (
+            <TierGroup
+              key={t.name}
+              name={t.name}
+              patterns={t.patterns}
+              open={openTiers.has(t.name)}
+              onToggle={() => setOpenTiers((cur) => {
+                const next = new Set(cur);
+                if (!next.delete(t.name)) next.add(t.name);
+                return next;
+              })}
+              selected={config.patternId}
+              scores={scores}
+              onSelect={select}
+            />
+          ))}
+        </section>
         <PatternList
           title="My patterns"
           patterns={customPatterns}
@@ -369,19 +420,31 @@ export function StartView(props: Props) {
                 +
               </button>
               <span className="bpm-unit">BPM</span>
+              <input
+                className="bpm-slider"
+                type="range"
+                min={MIN_BPM}
+                max={MAX_BPM}
+                value={bpmValid ? bpm : config.bpm}
+                aria-label="BPM slider"
+                onChange={(e) => setBpm(Number(e.target.value))}
+              />
             </div>
-            <input
-              type="range"
-              min={MIN_BPM}
-              max={MAX_BPM}
-              value={bpmValid ? bpm : config.bpm}
-              aria-label="BPM slider"
-              onChange={(e) => setBpm(Number(e.target.value))}
-            />
           </div>
+        </div>
 
-          <div className="control">
-            <span className="control-label">Mode</span>
+        {error && <p className="error">{error}</p>}
+
+        <div className="start-buttons">
+          <div className="start-row">
+            <button
+              className="primary start-button"
+              data-nav-default
+              disabled={!bpmValid || !selected}
+              onClick={() => run(() => onStart({ ...config, bpm }))}
+            >
+              Start
+            </button>
             <div className="segmented" role="radiogroup" aria-label="Mode">
               {(['fixed', 'endless'] as const).map((m) => (
                 <button
@@ -396,28 +459,8 @@ export function StartView(props: Props) {
               ))}
             </div>
           </div>
-
-          <div className="control">
-            <span className="control-label">Input</span>
-            <span className="input-info" title={midiOk ? 'Keyboard and MIDI pads are both active' : 'Web MIDI is not supported in this browser'}>
-              {[touchOk ? 'Touch' : 'Keyboard', ...(midiOk ? ['MIDI'] : [])].join(' + ')}
-            </span>
-          </div>
-        </div>
-
-        {error && <p className="error">{error}</p>}
-
-        <div className="start-buttons">
           <button
-            className="primary start-button"
-            data-nav-default
-            disabled={!bpmValid || !selected}
-            onClick={() => run(() => onStart({ ...config, bpm }))}
-          >
-            Start
-          </button>
-          <button
-            className="primary start-button"
+            className="primary start-button challenge-button"
             title={
               composed
                 ? 'Endless: the next part comes once you hold your accuracy, after the last one the tempo goes up'
@@ -426,6 +469,7 @@ export function StartView(props: Props) {
             disabled={!bpmValid || !selected}
             onClick={() => run(() => onStart({ ...config, bpm, mode: 'challenge' }))}
           >
+            <ChallengeIcon />
             Challenge
           </button>
         </div>

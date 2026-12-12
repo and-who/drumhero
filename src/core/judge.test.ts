@@ -98,4 +98,70 @@ describe('Judge', () => {
     expect(j.onHit(hit(20.01))).toMatchObject({ noteIndex: 3, grade: 'perfect' });
     expect(j.judgements.map((x) => x.noteIndex)).toEqual([0, 2, 3]);
   });
+
+  describe('grace notes', () => {
+    const flam = (time: number, type: 'flam' | 'drag' = 'flam'): ScheduledNote => ({
+      index: 0,
+      time,
+      hand: 'R',
+      accent: false,
+      grace: { type, hand: 'L' },
+      bar: 0,
+      bpm: 120,
+    });
+    function graceJudge(note: ScheduledNote, handAware = true) {
+      const j = new Judge(W, handAware);
+      j.addNotes([note, { index: 1, time: note.time + 0.5, hand: 'L', accent: false, bar: 0, bpm: 120 }]);
+      return j;
+    }
+
+    it('absorbs the grace stroke of a flam and grades the main stroke', () => {
+      const j = graceJudge(flam(1));
+      expect(j.onHit(hit(0.955, 'L'))).toBeNull();
+      expect(j.onHit(hit(1.01, 'R'))).toMatchObject({ noteIndex: 0, grade: 'perfect' });
+      expect(j.judgements).toHaveLength(1);
+    });
+
+    it('absorbs both grace strokes of a drag', () => {
+      const j = graceJudge(flam(1, 'drag'));
+      expect(j.onHit(hit(0.92, 'L'))).toBeNull();
+      expect(j.onHit(hit(0.96, 'L'))).toBeNull();
+      expect(j.onHit(hit(1, 'R'))).toMatchObject({ noteIndex: 0, grade: 'perfect' });
+    });
+
+    it('still grades extra strokes of the grace hand as a wrong-hand miss', () => {
+      const j = graceJudge(flam(1));
+      j.onHit(hit(0.955, 'L'));
+      expect(j.onHit(hit(0.99, 'L'))).toMatchObject({ noteIndex: 0, grade: 'miss' });
+    });
+
+    it('does not require the grace stroke', () => {
+      expect(graceJudge(flam(1)).onHit(hit(1, 'R'))).toMatchObject({ noteIndex: 0, grade: 'perfect' });
+    });
+
+    it('misses the main note when only the grace stroke is played', () => {
+      const j = graceJudge(flam(1));
+      j.onHit(hit(0.955, 'L'));
+      expect(j.advance(1.2)).toMatchObject([{ noteIndex: 0, grade: 'miss' }]);
+    });
+
+    it('without hand info takes the last of the strokes as the main stroke', () => {
+      const j = graceJudge(flam(1), false);
+      expect(j.onHit(hit(0.955, null))).toBeNull();
+      expect(j.onHit(hit(1.005, null))).toMatchObject({ noteIndex: 0, grade: 'perfect' });
+      const d = graceJudge(flam(1, 'drag'), false);
+      expect(d.onHit(hit(0.93, null))).toBeNull();
+      expect(d.onHit(hit(0.96, null))).toBeNull();
+      expect(d.onHit(hit(0.99, null))).toMatchObject({ noteIndex: 0, grade: 'perfect' });
+    });
+
+    it('without hand info judges a lone early stroke when the window ends', () => {
+      const j = graceJudge(flam(1), false);
+      expect(j.onHit(hit(0.97, null))).toBeNull();
+      expect(j.advance(1.05)).toEqual([]);
+      const [m] = j.advance(1.2);
+      expect(m).toMatchObject({ noteIndex: 0, grade: 'good' });
+      expect(m.offsetMs).toBeCloseTo(-30);
+    });
+  });
 });

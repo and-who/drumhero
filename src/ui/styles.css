@@ -1236,7 +1236,8 @@ button:focus-visible,
   transition: outline-offset 0.12s ease-out, box-shadow 0.12s ease-out;
 }
 
-:root.pad-nav .pattern-item:focus {
+:root.pad-nav .pattern-item:focus,
+:root.pad-nav .tier-toggle:focus {
   outline-offset: -1px;
 }
 
@@ -1464,6 +1465,57 @@ button.active {
   font-weight: 700;
 }
 
+/* Collapsible rudiment tiers in the library. */
+.tier-group + .tier-group {
+  margin-top: 2px;
+}
+
+.tier-toggle {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  background: transparent;
+  border: none;
+  border-left: 3px solid transparent;
+  text-align: left;
+  font-size: 15px;
+}
+
+.tier-toggle:hover:not(:disabled) {
+  background: var(--panel-raised);
+}
+
+.tier-toggle:active:not(:disabled) {
+  transform: none;
+}
+
+.tier-caret {
+  display: inline-block;
+  width: 1em;
+  color: var(--muted);
+  transition: transform 0.15s ease-out;
+}
+
+.tier-group.open .tier-caret {
+  transform: rotate(90deg);
+}
+
+.tier-name {
+  flex: 1;
+  font-weight: 700;
+}
+
+.tier-toggle .tier-average {
+  margin-left: 8px;
+  font-weight: 700;
+}
+
+.tier-group .pattern-list {
+  margin: 2px 0 8px 14px;
+}
+
 .session {
   padding: 36px 40px;
 }
@@ -1571,11 +1623,7 @@ button.active {
 }
 
 .session-controls {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 28px;
   margin-top: 32px;
-  align-items: start;
 }
 
 .control {
@@ -1592,13 +1640,9 @@ button.active {
   color: var(--muted);
 }
 
-.input-info {
-  padding: 8px 0;
-  font-weight: 600;
-}
-
 .bpm-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -1637,16 +1681,61 @@ input.bpm-input {
   font-weight: 600;
 }
 
+.bpm-slider {
+  flex: 1;
+  min-width: 120px;
+  margin-left: 14px;
+}
+
 .start-buttons {
   display: flex;
+  flex-direction: column;
   gap: 12px;
   margin-top: 36px;
+}
+
+.start-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: stretch;
 }
 
 .start-button {
   flex: 1;
   padding: 16px;
   font-size: 22px;
+}
+
+.start-row .segmented button {
+  padding: 7px 20px;
+}
+
+.challenge-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.challenge-icon {
+  display: inline-flex;
+}
+
+/* Lightning bolt by default; the softer genres get a star. */
+.challenge-icon-star,
+:root[data-theme='pop'] .challenge-icon-bolt,
+:root[data-theme='jazz'] .challenge-icon-bolt,
+:root[data-theme='psychedelic'] .challenge-icon-bolt,
+:root[data-theme='reggae'] .challenge-icon-bolt {
+  display: none;
+}
+
+:root[data-theme='pop'] .challenge-icon-star,
+:root[data-theme='jazz'] .challenge-icon-star,
+:root[data-theme='psychedelic'] .challenge-icon-star,
+:root[data-theme='reggae'] .challenge-icon-star {
+  display: block;
 }
 
 /* ---------- Settings ---------- */
@@ -2268,16 +2357,6 @@ input.bpm-input {
   .header-tools {
     grid-column: 1 / -1;
     justify-content: space-between;
-  }
-}
-
-@media (max-width: 1100px) {
-  .session-controls {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .bpm-control {
-    grid-column: 1 / -1;
   }
 }
 
