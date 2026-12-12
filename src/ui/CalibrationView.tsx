@@ -1,17 +1,17 @@
-// Latency calibration: tap along with a steady click; the mean offset becomes the calibration value.
+// Latency calibration (a sub-screen of settings): tap along with a steady click; the mean offset
+// goes into the settings draft as the calibration value.
 import { useEffect, useRef, useState } from 'react';
 import type { Settings } from '../core/model';
 import type { AudioEngine } from '../platform/audio';
 import { MidiAdapter } from '../platform/midi';
-import { saveSettings } from '../platform/storage';
 import type { InputChoice } from './App';
 import { useSuspendPadNav } from './padNav';
 
 interface Props {
+  /** The settings draft: volumes, MIDI input and the current offsets. */
   settings: Settings;
   audio: AudioEngine;
-  initialInput: InputChoice;
-  onSaved: (s: Settings) => void;
+  onApply: (kind: InputChoice, ms: number) => void;
   onBack: () => void;
 }
 
@@ -48,11 +48,11 @@ function analyze(taps: number[], t0: number): Result | null {
   return { meanMs: mean, stdDevMs: Math.sqrt(variance), count: offsets.length };
 }
 
-export function CalibrationView({ settings, audio, initialInput, onSaved, onBack }: Props) {
-  const [kind, setKind] = useState<InputChoice>(initialInput);
+export function CalibrationView({ settings, audio, onApply, onBack }: Props) {
+  const [kind, setKind] = useState<InputChoice>('keyboard');
   const [phase, setPhase] = useState<Phase>({ name: 'idle' });
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [applied, setApplied] = useState(false);
   const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => () => cleanupRef.current?.(), []);
@@ -60,7 +60,7 @@ export function CalibrationView({ settings, audio, initialInput, onSaved, onBack
   const start = async () => {
     cleanupRef.current?.();
     setError(null);
-    setSaved(false);
+    setApplied(false);
     const taps: number[] = [];
     let midi: MidiAdapter | null = null;
     let removeKey = () => {};
@@ -129,18 +129,9 @@ export function CalibrationView({ settings, audio, initialInput, onSaved, onBack
     setPhase({ name: 'running', beat: -1, taps: 0 });
   };
 
-  const save = async (meanMs: number) => {
-    const next: Settings = {
-      ...settings,
-      calibrationMs: { ...settings.calibrationMs, [kind]: Math.round(meanMs) },
-    };
-    try {
-      await saveSettings(next);
-      onSaved(next);
-      setSaved(true);
-    } catch (err) {
-      setError(`Could not save: ${String(err)}`);
-    }
+  const apply = (meanMs: number) => {
+    onApply(kind, Math.round(meanMs));
+    setApplied(true);
   };
 
   const running = phase.name === 'running';
@@ -157,8 +148,22 @@ export function CalibrationView({ settings, audio, initialInput, onSaved, onBack
   }
 
   return (
-    <div className="panel">
-      <h1>Calibration</h1>
+    <div className="calibration">
+      <div className="midi-pads-head">
+        <div>
+          <h2>Calibration</h2>
+          <p className="muted">Measures your input latency so hits are judged where you actually played them.</p>
+        </div>
+        <button
+          data-nav-back
+          onClick={() => {
+            cleanupRef.current?.();
+            onBack();
+          }}
+        >
+          ← Back to settings
+        </button>
+      </div>
 
       <label className="field">
         <span>Input</span>
@@ -186,11 +191,11 @@ export function CalibrationView({ settings, audio, initialInput, onSaved, onBack
               ({phase.result.meanMs < 0 ? 'early' : 'late'}) · spread ±{Math.round(phase.result.stdDevMs)} ms ·{' '}
               {phase.result.count} taps
             </p>
-            {saved ? (
-              <p className="suggestion">Saved as {kind} calibration.</p>
+            {applied ? (
+              <p className="suggestion">Set as {kind} offset. Save the settings to keep it.</p>
             ) : (
-              <button className="primary" onClick={() => save(phase.result!.meanMs)}>
-                Save {Math.round(phase.result.meanMs)} ms for {kind}
+              <button className="primary" onClick={() => apply(phase.result!.meanMs)}>
+                Use {Math.round(phase.result.meanMs)} ms for {kind}
               </button>
             )}
           </div>
@@ -203,15 +208,6 @@ export function CalibrationView({ settings, audio, initialInput, onSaved, onBack
       <div className="buttons">
         <button className={phase.name === 'done' ? '' : 'primary'} data-nav-default disabled={running} onClick={() => void start()}>
           {phase.name === 'done' ? 'Again' : 'Start'}
-        </button>
-        <button
-          data-nav-back
-          onClick={() => {
-            cleanupRef.current?.();
-            onBack();
-          }}
-        >
-          Back
         </button>
       </div>
     </div>

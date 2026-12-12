@@ -34,7 +34,6 @@ import {
   saveRun,
   saveSettings,
 } from '../platform/storage';
-import { CalibrationView } from './CalibrationView';
 import { useConfirm } from './ConfirmDialog';
 import { EditorView } from './EditorView';
 import { GameView } from './GameView';
@@ -76,8 +75,7 @@ type View =
       previousMaxCombo: number | null;
     }
   /** standalone: the pad screen was opened directly (header MIDI indicator), without a settings entry below it. */
-  | { name: 'settings'; pads?: boolean; standalone?: boolean }
-  | { name: 'calibration' }
+  | { name: 'settings'; pads?: boolean; calibration?: boolean; standalone?: boolean }
   | { name: 'editor'; draft: Draft }
   | { name: 'songBuilder'; draft: SongDraft; createdAt: string | null };
 
@@ -387,8 +385,8 @@ export function App() {
       );
       break;
     case 'settings': {
-      // The pad screen is an entry of its own, so leaving settings from there goes back two.
-      const steps = view.pads && !view.standalone ? 2 : 1;
+      // The pad and calibration screens are entries of their own, so leaving settings from there goes back two.
+      const steps = (view.pads || view.calibration) && !view.standalone ? 2 : 1;
       content = (
         <SettingsView
           settings={settings}
@@ -397,6 +395,9 @@ export function App() {
           onOpenPads={() => void views.push({ name: 'settings', pads: true })}
           // Opened directly there is no settings entry to go back to, so this entry becomes it (the draft stays).
           onClosePads={() => (view.standalone ? views.replace({ name: 'settings' }) : void views.back())}
+          calibrationOpen={!!view.calibration}
+          onOpenCalibration={() => void views.push({ name: 'settings', calibration: true })}
+          onCloseCalibration={() => void views.back()}
           onSaved={(s) => {
             setSettings(s);
             audio.setVolumes(s.volumes);
@@ -407,26 +408,9 @@ export function App() {
       );
       break;
     }
-    case 'calibration':
-      content = (
-        <CalibrationView
-          settings={settings}
-          audio={audio}
-          initialInput="keyboard"
-          onSaved={setSettings}
-          onBack={() => void views.back()}
-        />
-      );
-      break;
   }
 
   if (view.name === 'game') return <div className="app app-game">{content}</div>;
-
-  const openCalibration = async () => {
-    await audio.resume(); // user gesture
-    audio.setVolumes(settings.volumes);
-    await views.push({ name: 'calibration' });
-  };
 
   // From the settings screen the pad screen keeps its draft, like "Test & assign pads"; from elsewhere it opens on its own.
   const openPads = () => {
@@ -434,18 +418,17 @@ export function App() {
     else if (!view.pads) void views.push({ name: 'settings', pads: true });
   };
 
-  const nav: Array<{ name: 'start' | 'settings' | 'calibration'; label: string; go: () => void }> = [
+  const nav: Array<{ name: 'start' | 'settings'; label: string; go: () => void }> = [
     { name: 'start', label: 'Practice', go: () => void views.push({ name: 'start' }) },
     { name: 'settings', label: 'Settings', go: () => void views.push({ name: 'settings' }) },
-    { name: 'calibration', label: 'Calibration', go: () => void openCalibration() },
   ];
   const activeNav =
     view.name === 'result' || view.name === 'editor' || view.name === 'songBuilder'
       ? 'start'
       : view.name;
 
-  // Settings and calibration are left through the header tabs; the pad screen has its own way back.
-  const showBack = view.name !== 'start' && view.name !== 'settings' && view.name !== 'calibration';
+  // Settings are left through the header tabs; the pad and calibration screens have their own way back.
+  const showBack = view.name !== 'start' && view.name !== 'settings';
 
   return (
     <div className="app">

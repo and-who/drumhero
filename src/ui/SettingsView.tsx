@@ -7,6 +7,7 @@ import { PROFILES, PROFILE_LABEL } from '../core/profiles';
 import type { AudioEngine } from '../platform/audio';
 import { isMidiSupported, listMidiInputs } from '../platform/midi';
 import { saveSettings } from '../platform/storage';
+import { CalibrationView } from './CalibrationView';
 import { useConfirm } from './ConfirmDialog';
 import { MidiPadsView } from './MidiPadsView';
 
@@ -18,6 +19,10 @@ interface Props {
   padsOpen: boolean;
   onOpenPads: () => void;
   onClosePads: () => void;
+  /** The calibration screen; also a history entry of its own. */
+  calibrationOpen: boolean;
+  onOpenCalibration: () => void;
+  onCloseCalibration: () => void;
   onSaved: (s: Settings) => void;
   onCancel: () => void;
 }
@@ -58,7 +63,18 @@ function NumberField(props: {
   );
 }
 
-export function SettingsView({ settings, audio, padsOpen, onOpenPads, onClosePads, onSaved, onCancel }: Props) {
+export function SettingsView({
+  settings,
+  audio,
+  padsOpen,
+  onOpenPads,
+  onClosePads,
+  calibrationOpen,
+  onOpenCalibration,
+  onCloseCalibration,
+  onSaved,
+  onCancel,
+}: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [capturing, setCapturing] = useState<'left' | 'right' | null>(null);
   const [midiInputs, setMidiInputs] = useState<Array<{ id: string; name: string }> | null>(null);
@@ -149,6 +165,21 @@ export function SettingsView({ settings, audio, padsOpen, onOpenPads, onClosePad
           onChange={(midi) => setDraft((d) => ({ ...d, midi }))}
           onPadNavChange={(padNav) => setDraft((d) => ({ ...d, padNav }))}
           onBack={onClosePads}
+        />
+        {actions}
+      </div>
+    );
+  }
+
+  if (calibrationOpen) {
+    return (
+      <div className="panel panel-wide">
+        <CalibrationView
+          // Volumes are live in the header, so the click plays at the current ones.
+          settings={{ ...draft, volumes: settings.volumes }}
+          audio={audio}
+          onApply={(kind, ms) => setDraft((d) => ({ ...d, calibrationMs: { ...d.calibrationMs, [kind]: ms } }))}
+          onBack={onCloseCalibration}
         />
         {actions}
       </div>
@@ -294,6 +325,10 @@ export function SettingsView({ settings, audio, padsOpen, onOpenPads, onClosePad
           <h2>Calibration</h2>
           <NumberField label="Keyboard / touch offset" unit="ms" value={draft.calibrationMs.keyboard} onChange={(v) => set('calibrationMs', { ...draft.calibrationMs, keyboard: v })} />
           <NumberField label="MIDI offset" unit="ms" value={draft.calibrationMs.midi} onChange={(v) => set('calibrationMs', { ...draft.calibrationMs, midi: v })} />
+          <p className="muted">Run this once before playing so your input latency is compensated.</p>
+          <div className="buttons">
+            <button onClick={onOpenCalibration}>Measure latency</button>
+          </div>
         </section>
         <section className="settings-section">
           <h2>Reset</h2>
