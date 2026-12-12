@@ -72,6 +72,8 @@ const MINIMAP_MIN_WIDTH = 150;
 const MINIMAP_MAX_WIDTH = 460;
 /** Below the transport buttons and the volume controls in the top left corner. */
 const MINIMAP_TOP = 236;
+/** Room below the minimap for the debug line. */
+const MINIMAP_BOTTOM = 44;
 /** Track height per hand: other bars, and the current bar (drawn enlarged). */
 const MINIMAP_TRACK_H = 10;
 const MINIMAP_CURRENT_TRACK_H = 26;
@@ -89,11 +91,8 @@ const ANNOUNCE_MIN_PX = 16;
 const ANNOUNCE_MAX_PX = 56;
 const ANNOUNCE_FADE_SEC = 0.4;
 
-/**
- * Right column, mirroring the minimap: the tempo panel on top, the combo meter below it. It stays
- * below the overlay in the top right corner (hint and debug line).
- */
-const SIDE_TOP = 96;
+/** Right column, mirroring the minimap: the tempo panel on top, the combo meter below it. */
+const SIDE_TOP = 24;
 /**
  * Lanes in perspective: the inner edges run parallel along the center, the outer edges flare out
  * toward the bottom, so the notes seem to come closer. Width at the hit line (max), the width at the
@@ -407,7 +406,7 @@ function render(
   const minimapW = Math.min(MINIMAP_MAX_WIDTH, outerL - 28 - METER_SPACE);
   state.minimap =
     f.timeline && minimapW >= MINIMAP_MIN_WIDTH
-      ? drawMinimap(ctx, f, f.timeline, { x: 28, y: MINIMAP_TOP, w: minimapW, h: h - MINIMAP_TOP - 24 }, state.hoverBar, theme)
+      ? drawMinimap(ctx, f, f.timeline, { x: 28, y: MINIMAP_TOP, w: minimapW, h: h - MINIMAP_TOP - MINIMAP_BOTTOM }, state.hoverBar, theme)
       : null;
 
   if (!f.paused && !f.countIn) drawAnnouncement(ctx, w, h, f, theme);

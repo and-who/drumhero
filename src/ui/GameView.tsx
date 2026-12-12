@@ -9,7 +9,6 @@ import { createInputs, type RunConfig } from './App';
 import { usePadActions, useSuspendPadNav } from './padNav';
 import { minimapBarAt, startRenderer, type RenderState } from './renderer';
 import { GameSession } from './session';
-import { MODE_LABEL } from './ScoreHistory';
 import { VolumeControls } from './VolumeControls';
 
 interface Props {
@@ -174,16 +173,10 @@ export function GameView({ config, pattern, bars, settings, audio, onVolumesChan
           <VolumeControls volumes={settings.volumes} onChange={onVolumesChange} />
         </div>
       )}
-      <div className="game-overlay">
-        <span className="game-hint">
-          {MODE_LABEL[config.mode]} · Esc{backPads.length > 0 ? ' or back pad' : ''} to{' '}
-          {config.mode === 'fixed' ? 'abort' : 'stop & save'}
-        </span>
-        <span className="debug">
-          output latency: {latencyMs === null ? 'n/a' : `${latencyMs.toFixed(1)} ms`} · calibration: keyboard{' '}
-          {settings.calibrationMs.keyboard} ms, MIDI {settings.calibrationMs.midi} ms
-        </span>
-      </div>
+      <span className="game-debug debug">
+        output latency: {latencyMs === null ? 'n/a' : `${latencyMs.toFixed(1)} ms`} · calibration: keyboard{' '}
+        {settings.calibrationMs.keyboard} ms, MIDI {settings.calibrationMs.midi} ms
+      </span>
       {error && (
         <div className="game-error">
           <p className="error">{error}</p>
