@@ -502,6 +502,7 @@ export function StartView(props: Props) {
           >
             <ChallengeIcon />
             Challenge
+            <ChallengeIcon />
           </button>
         </div>
 

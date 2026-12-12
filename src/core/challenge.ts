@@ -10,6 +10,8 @@ export const CHALLENGE_MIN_BPM = 20;
 export const CHALLENGE_MAX_BPM = 300;
 /** A level change starts at least this many bars after the bar that decided it, so it can be announced. */
 export const ANNOUNCE_BARS = 2;
+/** Level up from a mean 90 % accuracy over 4 bars; the tempo rises 5 BPM per level. */
+export const CHALLENGE_SETTINGS: ChallengeSettings = { upAccuracy: 90, holdBars: 4, stepBpm: 5 };
 
 const EPS = 1e-6;
 

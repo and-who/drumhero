@@ -397,7 +397,6 @@ export function App() {
           songName={(id) => composedSongs.find((s) => s.id === id)?.name}
           patternName={view.pattern.name}
           config={view.config}
-          settings={settings}
           saveError={saveError}
           onAgain={(bpm) => startRun({ ...view.config, bpm }, { pattern: view.pattern, replace: true })}
           onBack={() => void views.back()}

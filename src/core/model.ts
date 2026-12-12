@@ -273,9 +273,11 @@ export interface RunRecord {
  * v2: the stroke sounds per key, pad and microphone (`sounds`) are gone; the theme sets the sound.
  * v3: the song (MP3) volume `volumes.music` is gone with the song import.
  * v4: timing windows per difficulty profile (`profile`, `profiles`); v3 `windows` become intermediate's.
+ * v5: timing windows (`profiles`), challenge levels (`challenge`) and tempo suggestion and endless ramp
+ *   (`tempo`) are fixed, no longer settings.
  */
 export interface Settings {
-  formatVersion: 4;
+  formatVersion: 5;
   keys: { left: string; right: string }; // KeyboardEvent.code, default 'KeyF' / 'KeyJ'
   /** MIDI note numbers of the pads per hand (a pad belongs to at most one hand). See core/midiPads.ts. */
   midi: { leftNotes: number[]; rightNotes: number[]; inputId: string | null };
@@ -290,36 +292,22 @@ export interface Settings {
   clickGrid: ClickGrid;
   /** Active difficulty profile. */
   profile: ProfileId;
-  profiles: Record<ProfileId, TimingWindows>;
   leadTimeSec: number; // default 2
   /** Combo meter during runs; a high combo makes lanes and controls pulse on the beat. See core/combo.ts. */
   comboMode: boolean;
   /** Latency offset in ms subtracted from hit times, per input kind. */
   calibrationMs: { keyboard: number; midi: number };
-  tempo: {
-    suggestThreshold: number; // accuracy %, default 90
-    suggestStepBpm: number; // default 5
-    endlessRamp: TempoRamp | null; // null = no automatic ramp
-  };
-  challenge: ChallengeSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  formatVersion: 4,
+  formatVersion: 5,
   keys: { left: 'KeyF', right: 'KeyJ' },
   midi: { leftNotes: [], rightNotes: [], inputId: null },
   padNav: { up: [], down: [], left: [], right: [], select: [], back: [] },
   volumes: { master: 1, click: 0.7, hit: 0.6, preview: 0 },
   clickGrid: 'quarter',
   profile: 'intermediate',
-  profiles: {
-    beginner: { perfectMs: 45, goodMs: 90, missMs: 140 },
-    intermediate: { perfectMs: 30, goodMs: 60, missMs: 100 },
-    expert: { perfectMs: 18, goodMs: 35, missMs: 70 },
-  },
   leadTimeSec: 2,
   comboMode: true,
   calibrationMs: { keyboard: 0, midi: 0 },
-  tempo: { suggestThreshold: 90, suggestStepBpm: 5, endlessRamp: null },
-  challenge: { upAccuracy: 90, holdBars: 4, stepBpm: 5 },
 };

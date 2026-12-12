@@ -1,5 +1,5 @@
 import { summarizeTempo, timingPoint, type TimingPoint } from './tempoFit';
-import type { BarStats, Grade, Hand, HandTiming, Judgement, RunSummary, ScheduledNote, Settings, Tier } from './model';
+import type { BarStats, Grade, Hand, HandTiming, Judgement, RunSummary, ScheduledNote, Tier } from './model';
 
 const WEIGHTS: Record<Grade, number> = { perfect: 100, good: 70, miss: 0 };
 
@@ -118,8 +118,11 @@ function handTiming(xs: number[]): HandTiming {
   return { meanOffsetMs: mean, stdDevMs: Math.sqrt(variance), count };
 }
 
-/** Returns bpm + suggestStepBpm if accuracy >= suggestThreshold, else null. */
-export function suggestBpm(summary: RunSummary, bpm: number, settings: Settings): number | null {
-  const { suggestThreshold, suggestStepBpm } = settings.tempo;
-  return summary.accuracy >= suggestThreshold ? bpm + suggestStepBpm : null;
+/** A run from this accuracy (%) suggests a tempo SUGGEST_STEP_BPM faster. */
+export const SUGGEST_THRESHOLD = 90;
+export const SUGGEST_STEP_BPM = 5;
+
+/** Returns bpm + SUGGEST_STEP_BPM if accuracy >= SUGGEST_THRESHOLD, else null. */
+export function suggestBpm(summary: RunSummary, bpm: number): number | null {
+  return summary.accuracy >= SUGGEST_THRESHOLD ? bpm + SUGGEST_STEP_BPM : null;
 }

@@ -1,4 +1,4 @@
-// Difficulty profiles: each sets its own timing windows, and highscores are kept per profile.
+// Difficulty profiles: each has fixed timing windows, and highscores are kept per profile.
 import { DEFAULT_SETTINGS, type ProfileId, type RunRecord, type Settings, type TimingWindows } from './model';
 import { buildScoreBook, challengeHighscore, highscore, type ScoreBook, type ScoreEntry } from './scores';
 
@@ -10,33 +10,22 @@ export const PROFILE_LABEL: Record<ProfileId, string> = {
   expert: 'Expert',
 };
 
+/** Timing windows per profile. Fixed, so highscores of a profile stay comparable. */
+export const PROFILE_WINDOWS: Record<ProfileId, TimingWindows> = {
+  beginner: { perfectMs: 45, goodMs: 90, missMs: 140 },
+  intermediate: { perfectMs: 30, goodMs: 60, missMs: 100 },
+  expert: { perfectMs: 18, goodMs: 35, missMs: 70 },
+};
+
 /** Timing windows of the active profile. */
-export function windowsOf(settings: Pick<Settings, 'profile' | 'profiles'>): TimingWindows {
-  return settings.profiles[settings.profile];
+export function windowsOf(settings: Pick<Settings, 'profile'>): TimingWindows {
+  return PROFILE_WINDOWS[settings.profile];
 }
 
-function isWindows(w: unknown): w is TimingWindows {
-  if (typeof w !== 'object' || w === null) return false;
-  const r = w as Record<string, unknown>;
-  return [r.perfectMs, r.goodMs, r.missMs].every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0);
-}
-
-/**
- * Reads the active profile and the windows per profile from stored settings. v3 stored a single
- * `windows`, which become intermediate's (the profile older runs are counted for). Missing or invalid
- * windows fall back to the defaults.
- */
-export function migrateProfiles(stored: unknown): Pick<Settings, 'profile' | 'profiles'> {
+/** Reads the active profile from stored settings; an unknown one falls back to the default. */
+export function migrateProfile(stored: unknown): ProfileId {
   const s = typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {};
-  const storedProfiles = typeof s.profiles === 'object' && s.profiles !== null ? (s.profiles as Record<string, unknown>) : {};
-  const profiles = {} as Record<ProfileId, TimingWindows>;
-  for (const id of PROFILES) {
-    const own = storedProfiles[id];
-    const legacy = id === 'intermediate' ? s.windows : undefined;
-    profiles[id] = { ...(isWindows(own) ? own : isWindows(legacy) ? legacy : DEFAULT_SETTINGS.profiles[id]) };
-  }
-  const profile = PROFILES.includes(s.profile as ProfileId) ? (s.profile as ProfileId) : DEFAULT_SETTINGS.profile;
-  return { profile, profiles };
+  return PROFILES.includes(s.profile as ProfileId) ? (s.profile as ProfileId) : DEFAULT_SETTINGS.profile;
 }
 
 /** A score book per profile, each with only the runs played on it. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type ProfileId, type RunRecord } from './model';
-import { buildProfileBooks, migrateProfiles, profileAverages, windowsOf } from './profiles';
+import { buildProfileBooks, migrateProfile, profileAverages, windowsOf } from './profiles';
 import { buildScoreBook } from './scores';
 import { summarize } from './summary';
 
@@ -32,24 +32,11 @@ describe('windowsOf', () => {
   });
 });
 
-describe('migrateProfiles', () => {
-  it('turns the v3 windows into the intermediate ones, the others get defaults', () => {
-    const windows = { perfectMs: 25, goodMs: 55, missMs: 90 };
-    expect(migrateProfiles({ formatVersion: 3, windows })).toEqual({
-      profile: 'intermediate',
-      profiles: { ...DEFAULT_SETTINGS.profiles, intermediate: windows },
-    });
-  });
-
-  it('keeps stored profiles and replaces invalid windows and profile ids by defaults', () => {
-    const beginner = { perfectMs: 50, goodMs: 100, missMs: 150 };
-    const migrated = migrateProfiles({
-      profile: 'expert',
-      profiles: { beginner, intermediate: { perfectMs: 'x' }, expert: null },
-    });
-    expect(migrated).toEqual({ profile: 'expert', profiles: { ...DEFAULT_SETTINGS.profiles, beginner } });
-    expect(migrateProfiles({ profile: 'god' }).profile).toBe('intermediate');
-    expect(migrateProfiles(undefined)).toEqual({ profile: DEFAULT_SETTINGS.profile, profiles: DEFAULT_SETTINGS.profiles });
+describe('migrateProfile', () => {
+  it('keeps a known profile and replaces an unknown one by the default', () => {
+    expect(migrateProfile({ profile: 'expert' })).toBe('expert');
+    expect(migrateProfile({ profile: 'god' })).toBe('intermediate');
+    expect(migrateProfile(undefined)).toBe(DEFAULT_SETTINGS.profile);
   });
 });
 

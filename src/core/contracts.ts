@@ -103,7 +103,7 @@ export interface IJudge {
 }
 
 // summarize(judgements: Judgement[], notes: ScheduledNote[]): RunSummary  – in src/core/summary.ts
-// suggestBpm(summary, bpm, settings): number | null                     – in src/core/summary.ts
+// suggestBpm(summary, bpm): number | null                               – in src/core/summary.ts
 // RUDIMENTS: Pattern[]                                                    – in src/core/rudiments.ts
 // Draft editing, draftToPattern, validatePattern                          – in src/core/patternEditor.ts
 // SongDraft editing, buildSongPattern (composed song → pattern)          – in src/core/composedSong.ts

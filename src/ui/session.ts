@@ -1,7 +1,7 @@
 // Game session glue: wires Sequencer, Judge, AudioEngine and the input adapters together.
 // Plain TypeScript, no React. The renderer pulls snapshots via getFrame().
 import type { GameFrame, IAudioEngine, InputAdapter, RawHit, SequencerOptions } from '../core/contracts';
-import { ANNOUNCE_BARS, Challenge, CHALLENGE_MAX_BPM, CHALLENGE_MIN_BPM, challengeStages } from '../core/challenge';
+import { ANNOUNCE_BARS, Challenge, CHALLENGE_MAX_BPM, CHALLENGE_MIN_BPM, CHALLENGE_SETTINGS, challengeStages } from '../core/challenge';
 import { passHighscores, type ChallengeBests } from '../core/scores';
 import {
   comboDrone,
@@ -302,14 +302,13 @@ export class GameSession {
 
     audio.setGuideLevel(1);
     audio.setVolumes(settings.volumes);
-    const challenge = mode === 'challenge' ? new Challenge(challengeStages(pattern), bpm, settings.challenge) : null;
+    const challenge = mode === 'challenge' ? new Challenge(challengeStages(pattern), bpm, CHALLENGE_SETTINGS) : null;
     this.challenge = challenge;
     this.challengeBests = this.opts.challengeBests ?? null;
     this.seqBase = {
       pattern,
       bpm,
       bars: mode === 'fixed' ? (this.opts.bars ?? FIXED_BARS) : null,
-      ramp: mode === 'endless' ? settings.tempo.endlessRamp : null,
       ...(challenge ? { plan: (bar: number) => challenge.plan(bar) } : {}),
       clickGrid: settings.clickGrid,
     };

@@ -1,4 +1,4 @@
-import type { ChallengeResult, Grade, HandTiming, RunRecord, RunTimeline, Settings, TempoSummary } from '../core/model';
+import type { ChallengeResult, Grade, HandTiming, RunRecord, RunTimeline, TempoSummary } from '../core/model';
 import { PROFILE_LABEL } from '../core/profiles';
 import { beatsChallenge, challengeLevelText, type ScoreEntry } from '../core/scores';
 import { betterTier, bpmTier, maxStreak, suggestBpm, tierFor } from '../core/summary';
@@ -23,7 +23,6 @@ interface Props {
   songName: (id: string) => string | undefined;
   patternName: string;
   config: RunConfig;
-  settings: Settings;
   saveError: string | null;
   onAgain: (bpm: number) => void;
   onBack: () => void;
@@ -52,12 +51,12 @@ function tempoText(t: TempoSummary, bpm: number | null): string {
   return `${pctText(t.deviationPct)}${played} (${word})`;
 }
 
-export function ResultView({ record, timeline, previousBest, previousChallengeBest, previousMaxCombo, history, songName, patternName, config, settings, saveError, onAgain, onBack }: Props) {
+export function ResultView({ record, timeline, previousBest, previousChallengeBest, previousMaxCombo, history, songName, patternName, config, saveError, onAgain, onBack }: Props) {
   const s = record.summary;
   let suggestion: number | null = null;
   if (record.mode === 'fixed') {
     try {
-      suggestion = suggestBpm(s, record.startBpm, settings);
+      suggestion = suggestBpm(s, record.startBpm);
     } catch {
       suggestion = null;
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { barStats, betterTier, bpmTier, maxStreak, suggestBpm, summarize } from './summary';
-import { DEFAULT_SETTINGS, type Grade, type Judgement, type ScheduledNote } from './model';
+import { type Grade, type Judgement, type ScheduledNote } from './model';
 
 const notes: ScheduledNote[] = Array.from({ length: 10 }, (_, index) => ({
   index, time: index, hand: index % 2 ? 'L' : 'R', accent: false, bar: 0, bpm: 100,
@@ -52,7 +52,7 @@ describe('summarize', () => {
   });
 
   it('suggests a faster tempo from the threshold', () => {
-    const at = (acc: number) => suggestBpm({ ...summarize([], notes), accuracy: acc }, 100, DEFAULT_SETTINGS);
+    const at = (acc: number) => suggestBpm({ ...summarize([], notes), accuracy: acc }, 100);
     expect(at(90)).toBe(105);
     expect(at(89.9)).toBeNull();
   });

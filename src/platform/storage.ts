@@ -9,7 +9,7 @@ import {
 import { migrateClickGrid } from '../core/clickGrid';
 import { migrateMidiSettings } from '../core/midiPads';
 import { migratePadNav } from '../core/padNav';
-import { migrateProfiles } from '../core/profiles';
+import { migrateProfile } from '../core/profiles';
 import { validatePattern } from '../core/patternEditor';
 import { migrateRun } from '../core/scores';
 
@@ -110,11 +110,21 @@ export async function loadSettings(): Promise<Settings> {
     clickSubdivision: _oldGrid,
     sounds: _oldSounds,
     windows: _oldWindows,
+    profiles: _oldProfiles,
+    challenge: _oldChallenge,
+    tempo: _oldTempo,
     ...settings
-  } = deepMerge(DEFAULT_SETTINGS, stored) as Settings & { clickSubdivision?: unknown; sounds?: unknown; windows?: unknown };
+  } = deepMerge(DEFAULT_SETTINGS, stored) as Settings & {
+    clickSubdivision?: unknown;
+    sounds?: unknown;
+    windows?: unknown;
+    profiles?: unknown;
+    challenge?: unknown;
+    tempo?: unknown;
+  };
   const { music: _oldMusic, ...volumes } = settings.volumes as Settings['volumes'] & { music?: unknown };
   // Older versions stored one pad per hand, a click subdivision flag, a sound per key and pad (v1)
-  // a song volume (v2) and one set of timing windows (v3).
+  // a song volume (v2), one set of timing windows (v3) and timing windows, challenge levels and tempo settings (v4).
   return {
     ...settings,
     volumes,
@@ -122,7 +132,7 @@ export async function loadSettings(): Promise<Settings> {
     clickGrid: migrateClickGrid(stored),
     midi: migrateMidiSettings(isPlainObject(stored) ? stored.midi : undefined),
     padNav: migratePadNav(isPlainObject(stored) ? stored.padNav : undefined),
-    ...migrateProfiles(stored),
+    profile: migrateProfile(stored),
   };
 }
 
