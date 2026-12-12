@@ -69,6 +69,8 @@ const GRADE_LABEL: Record<Grade, string> = {
   miss: 'Miss',
 };
 
+/** Opacity of the canvas background gradient; the rest is the page backdrop showing through. */
+const BACKDROP_ALPHA = 0.55;
 /** Seconds a judged note takes to fade out after its time passed. */
 const FADE_SEC = 0.35;
 /** Seconds a judgement text stays visible. */
@@ -315,8 +317,12 @@ function render(
   const bg = ctx.createLinearGradient(0, 0, 0, h);
   bg.addColorStop(0, theme.bgTop);
   bg.addColorStop(1, theme.bgBottom);
+  // Partly transparent, so the page backdrop (and its slow drift) shows behind the lanes.
+  ctx.clearRect(0, 0, w, h);
+  ctx.globalAlpha = BACKDROP_ALPHA;
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
+  ctx.globalAlpha = 1;
 
   // The hit line sits on the center line of the timing meters, which take the room below it.
   const meterHalfH = Math.min(METER_HALF_H, Math.max(60, (h - 260) / 2));
