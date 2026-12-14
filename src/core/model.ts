@@ -129,8 +129,22 @@ export type ClickGrid = 'quarter' | 'eighth' | 'sixteenth' | 'pattern';
 
 export type InputKind = 'keyboard' | 'midi' | 'touch' | 'mic';
 
-/** Visual theme, one per music genre. It also sets the stroke sound and the combo drone. */
-export type ThemeId = 'techno' | 'metal' | 'pop' | 'jazz' | 'psychedelic' | 'synthwave' | 'reggae' | 'punk' | 'chiptune';
+/** Visual theme, one per family of genres. It also sets the stroke sound and the combo drone. */
+export type ThemeId =
+  | 'jungle'
+  | 'studio'
+  | 'neon'
+  | 'atelier'
+  | 'lounge'
+  | 'techno'
+  | 'metal'
+  | 'pop'
+  | 'jazz'
+  | 'psychedelic'
+  | 'synthwave'
+  | 'reggae'
+  | 'punk'
+  | 'chiptune';
 
 /** A stroke, already converted to the shared clock and latency-corrected. */
 export interface Hit {

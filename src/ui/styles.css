@@ -2,8 +2,368 @@
    [data-theme] block. The game canvas reads the --game-*, --hand-* and grade tokens (ui/theme.ts).
    Glow tokens are 'none' / 0px in themes without glow, so the shared rules stay theme-agnostic. */
 
-/* Techno: warehouse at 4 a.m. — black concrete, strobe grid, acid green and cyan lasers. */
+/* Jungle: organic and earthy — deep forest green, terracotta and warm sand, soft rounded shapes,
+   dappled light through leaves. */
+:root[data-theme='jungle'] {
+  color-scheme: dark;
+  --bg: #0e1a13;
+  --bg-image:
+    radial-gradient(ellipse 45% 35% at 15% 10%, rgba(120, 170, 90, 0.18), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 85% 20%, rgba(90, 150, 80, 0.14), transparent 70%),
+    radial-gradient(ellipse 70% 40% at 50% 108%, rgba(210, 105, 60, 0.22), transparent 70%),
+    linear-gradient(180deg, #0e1a13 0%, #13241a 55%, #22180f 100%);
+  --bg-motion:
+    radial-gradient(ellipse 30% 22% at 35% 30%, rgba(160, 200, 110, 0.14), transparent 70%),
+    radial-gradient(ellipse 28% 20% at 68% 62%, rgba(232, 211, 168, 0.1), transparent 70%);
+  --panel: rgba(20, 34, 25, 0.84);
+  --panel-raised: rgba(34, 50, 37, 0.9);
+  --panel-border: rgba(232, 211, 168, 0.22);
+  --border: rgba(232, 211, 168, 0.14);
+  --text: #f1e6cf;
+  --muted: #a8a088;
+  --accent: #d9703f;
+  --accent-2: #9cc56a;
+  --accent-contrast: #1a120b;
+  --primary-bg: linear-gradient(180deg, #e2804d 0%, #bf5a2e 100%);
+  --primary-bg-hover: linear-gradient(180deg, #ea9161 0%, #cc6638 100%);
+  --input-bg: rgba(8, 14, 10, 0.55);
+  --button-bg: rgba(44, 58, 42, 0.75);
+  --perfect: #9cc56a;
+  --good: #e8c06a;
+  --miss: #e05a44;
+  --tier-a: #e8d3a8;
+  --hand-l: #9cc56a;
+  --hand-r: #e2804d;
+  --hand-l-accent: #d2ebb4;
+  --hand-r-accent: #f6c3a2;
+  --hand-l-soft: rgba(156, 197, 106, 0.18);
+  --hand-r-soft: rgba(226, 128, 77, 0.2);
+  --cell-text-on-accent: #1a120b;
+  --radius: 16px;
+  --radius-sm: 10px;
+  --shadow: 0 10px 34px rgba(0, 0, 0, 0.45);
+  --glow-text: none;
+  --glow-box: 0 4px 14px rgba(0, 0, 0, 0.35);
+  --glow-box-strong: 0 0 18px rgba(217, 112, 63, 0.45);
+  --glow-soft: 0 2px 10px rgba(0, 0, 0, 0.3);
+  --glow-inset: inset 6px 0 12px -8px var(--accent);
+  --glow-cell: 0px;
+  --glow-tier: 0px;
+  --font-ui: 'Nunito', system-ui, sans-serif;
+  --font-display: 'Fredoka', 'Nunito', system-ui, sans-serif;
+  --font-hero: 'Fredoka', 'Nunito', system-ui, sans-serif;
+  --font-brand: 'Fredoka', 'Nunito', system-ui, sans-serif;
+  --font-size: 16px;
+  --heading-transform: none;
+  --heading-spacing: 0.03em;
+  --heading-variant: normal;
+  --h1-transform: none;
+  --h1-spacing: 0;
+  --brand-color: #e8d3a8;
+  --theme-swatch: radial-gradient(circle at 30% 30%, #9cc56a 0 28%, #1f3b28 29% 60%, #d9703f 61%);
+  --game-bg-top: #0e1a13;
+  --game-bg-bottom: #1f1a10;
+  --game-horizon: rgba(156, 197, 106, 0.16);
+  --game-lane: rgba(18, 30, 22, 0.82);
+  --game-lane-border: rgba(232, 211, 168, 0.25);
+  --game-hit-line: #f1e6cf;
+  --game-note-text: #1a120b;
+  --game-accent-ring: #f1e6cf;
+  --game-glow: 0;
+}
+
+/* Studio: warm and analog — walnut, mustard and cream under warm studio lights, rounded corners,
+   soft shadows. */
 :root,
+:root[data-theme='studio'] {
+  color-scheme: dark;
+  --bg: #1b120c;
+  --bg-image:
+    radial-gradient(ellipse 55% 40% at 50% -10%, rgba(255, 190, 90, 0.2), transparent 70%),
+    radial-gradient(ellipse 60% 35% at 50% 110%, rgba(217, 119, 58, 0.18), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(255, 220, 170, 0.018) 0 2px, transparent 2px 9px),
+    linear-gradient(180deg, #1b120c 0%, #24180f 60%, #1a110b 100%);
+  --bg-motion:
+    radial-gradient(ellipse 35% 25% at 35% 30%, rgba(255, 190, 90, 0.12), transparent 70%),
+    radial-gradient(ellipse 30% 22% at 70% 68%, rgba(217, 119, 58, 0.12), transparent 70%);
+  --panel: rgba(36, 25, 17, 0.86);
+  --panel-raised: rgba(52, 37, 26, 0.92);
+  --panel-border: rgba(224, 168, 46, 0.26);
+  --border: rgba(243, 233, 210, 0.13);
+  --text: #f3e9d2;
+  --muted: #a8977c;
+  --accent: #e0a82e;
+  --accent-2: #d9773a;
+  --accent-contrast: #1b120c;
+  --primary-bg: linear-gradient(180deg, #ebb94a 0%, #c98f1f 100%);
+  --primary-bg-hover: linear-gradient(180deg, #f2c763 0%, #d69c2a 100%);
+  --input-bg: rgba(12, 8, 5, 0.55);
+  --button-bg: rgba(60, 44, 31, 0.75);
+  --perfect: #a6c95a;
+  --good: #e0a82e;
+  --miss: #e0533c;
+  --tier-a: #f3e9d2;
+  --hand-l: #e0a82e;
+  --hand-r: #e07a45;
+  --hand-l-accent: #f6dc9c;
+  --hand-r-accent: #f5c0a0;
+  --hand-l-soft: rgba(224, 168, 46, 0.18);
+  --hand-r-soft: rgba(224, 122, 69, 0.2);
+  --cell-text-on-accent: #1b120c;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow: 0 0 0 1px rgba(224, 168, 46, 0.05), 0 14px 40px rgba(0, 0, 0, 0.5);
+  --glow-text: 0 0 14px rgba(255, 190, 90, 0.35);
+  --glow-box: 0 0 12px rgba(224, 168, 46, 0.3);
+  --glow-box-strong: 0 0 20px rgba(255, 190, 90, 0.55);
+  --glow-soft: 0 0 10px rgba(224, 168, 46, 0.22);
+  --glow-inset: inset 6px 0 14px -8px var(--accent);
+  --glow-cell: 6px;
+  --glow-tier: 14px;
+  --font-ui: 'Archivo Narrow', system-ui, sans-serif;
+  --font-display: 'Oswald', 'Archivo Narrow', system-ui, sans-serif;
+  --font-hero: 'Oswald', 'Archivo Narrow', system-ui, sans-serif;
+  --font-brand: 'Righteous', 'Oswald', system-ui, sans-serif;
+  --font-size: 17px;
+  --heading-transform: uppercase;
+  --heading-spacing: 0.12em;
+  --heading-variant: normal;
+  --h1-transform: uppercase;
+  --h1-spacing: 0.04em;
+  --brand-color: #e0a82e;
+  --theme-swatch: linear-gradient(135deg, #3a2516 0 45%, #e0a82e 45% 70%, #f3e9d2 70%);
+  --game-bg-top: #1b120c;
+  --game-bg-bottom: #2a1b10;
+  --game-horizon: rgba(255, 190, 90, 0.2);
+  --game-lane: rgba(30, 21, 14, 0.82);
+  --game-lane-border: rgba(224, 168, 46, 0.32);
+  --game-hit-line: #f3e9d2;
+  --game-note-text: #1b120c;
+  --game-accent-ring: #f3e9d2;
+  --game-glow: 6;
+}
+
+/* Neon: synthetic and electronic — black-violet, a sharp grid, glowing cyan, magenta and electric blue. */
+:root[data-theme='neon'] {
+  color-scheme: dark;
+  --bg: #07040f;
+  --bg-image:
+    radial-gradient(ellipse 60% 40% at 50% -5%, rgba(255, 43, 214, 0.18), transparent 70%),
+    radial-gradient(ellipse 60% 35% at 50% 105%, rgba(0, 240, 255, 0.14), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(61, 90, 254, 0.07) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(0deg, rgba(61, 90, 254, 0.07) 0 1px, transparent 1px 40px),
+    linear-gradient(180deg, #07040f 0%, #0f0820 100%);
+  --bg-motion:
+    radial-gradient(circle at 28% 35%, rgba(255, 43, 214, 0.14), transparent 32%),
+    radial-gradient(circle at 74% 64%, rgba(0, 240, 255, 0.13), transparent 30%);
+  --panel: rgba(12, 8, 24, 0.84);
+  --panel-raised: rgba(24, 16, 44, 0.9);
+  --panel-border: rgba(0, 240, 255, 0.3);
+  --border: rgba(140, 150, 255, 0.18);
+  --text: #eef0ff;
+  --muted: #8b88a8;
+  --accent: #00f0ff;
+  --accent-2: #ff2bd6;
+  --accent-contrast: #07040f;
+  --primary-bg: #00f0ff;
+  --primary-bg-hover: #5cf6ff;
+  --input-bg: rgba(0, 0, 0, 0.6);
+  --button-bg: rgba(22, 16, 40, 0.8);
+  --perfect: #00f0ff;
+  --good: #ffd23d;
+  --miss: #ff3b6b;
+  --tier-a: #ff2bd6;
+  --hand-l: #00f0ff;
+  --hand-r: #ff2bd6;
+  --hand-l-accent: #a6faff;
+  --hand-r-accent: #ffaaf0;
+  --hand-l-soft: rgba(0, 240, 255, 0.18);
+  --hand-r-soft: rgba(255, 43, 214, 0.2);
+  --cell-text-on-accent: #07040f;
+  --radius: 0px;
+  --radius-sm: 0px;
+  --shadow: 0 0 0 1px rgba(0, 240, 255, 0.08), 0 18px 50px rgba(0, 0, 0, 0.6);
+  --glow-text: 0 0 12px rgba(0, 240, 255, 0.7);
+  --glow-box: 0 0 16px rgba(0, 240, 255, 0.5);
+  --glow-box-strong: 0 0 28px rgba(255, 43, 214, 0.8);
+  --glow-soft: 0 0 12px rgba(0, 240, 255, 0.35);
+  --glow-inset: inset 6px 0 14px -8px var(--accent);
+  --glow-cell: 16px;
+  --glow-tier: 26px;
+  --font-ui: 'Exo 2', system-ui, sans-serif;
+  --font-display: 'Audiowide', 'Exo 2', system-ui, sans-serif;
+  --font-hero: 'Audiowide', 'Exo 2', system-ui, sans-serif;
+  --font-brand: 'Monoton', 'Audiowide', system-ui, sans-serif;
+  --font-size: 16px;
+  --heading-transform: uppercase;
+  --heading-spacing: 0.14em;
+  --heading-variant: normal;
+  --h1-transform: uppercase;
+  --h1-spacing: 0.06em;
+  --brand-color: #ff2bd6;
+  --theme-swatch: linear-gradient(135deg, #07040f 0 40%, #00f0ff 40% 60%, #ff2bd6 60% 80%, #3d5afe 80%);
+  --game-bg-top: #07040f;
+  --game-bg-bottom: #130a28;
+  --game-horizon: rgba(255, 43, 214, 0.22);
+  --game-lane: rgba(8, 5, 18, 0.8);
+  --game-lane-border: rgba(61, 90, 254, 0.55);
+  --game-hit-line: #ffffff;
+  --game-note-text: #07040f;
+  --game-accent-ring: #ffffff;
+  --game-glow: 18;
+}
+
+/* Atelier: precise and metallic, drumline and concert hall — a printed score: parchment with staff
+   lines, ink blue, uniform red and brass, square corners framed by a double rule. */
+:root[data-theme='atelier'] {
+  color-scheme: light;
+  --bg: #f4ecd8;
+  --bg-image:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0 60px,
+      rgba(20, 33, 61, 0.09) 60px 61px,
+      transparent 61px 69px,
+      rgba(20, 33, 61, 0.09) 69px 70px,
+      transparent 70px 78px,
+      rgba(20, 33, 61, 0.09) 78px 79px,
+      transparent 79px 87px,
+      rgba(20, 33, 61, 0.09) 87px 88px,
+      transparent 88px 96px,
+      rgba(20, 33, 61, 0.09) 96px 97px,
+      transparent 97px 140px
+    ),
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(184, 137, 43, 0.14), transparent 70%),
+    linear-gradient(180deg, #f6efdd 0%, #ece0c4 100%);
+  --bg-motion:
+    radial-gradient(circle at 30% 35%, rgba(164, 22, 26, 0.06), transparent 36%),
+    radial-gradient(circle at 70% 65%, rgba(184, 137, 43, 0.1), transparent 36%);
+  --panel: #fbf6ea;
+  --panel-raised: #fffdf6;
+  --panel-border: #14213d;
+  --border: rgba(20, 33, 61, 0.3);
+  --text: #14213d;
+  --muted: #6b6656;
+  --accent: #a4161a;
+  --accent-2: #b8892b;
+  --accent-contrast: #fbf6ea;
+  --primary-bg: #a4161a;
+  --primary-bg-hover: #bf2328;
+  --input-bg: #fffdf6;
+  --button-bg: #fffdf6;
+  --perfect: #2e7d32;
+  --good: #b8892b;
+  --miss: #c62828;
+  --tier-a: #a4161a;
+  --hand-l: #1d3a8a;
+  --hand-r: #b3202a;
+  --hand-l-accent: #7f97d6;
+  --hand-r-accent: #e58a8f;
+  --hand-l-soft: rgba(29, 58, 138, 0.12);
+  --hand-r-soft: rgba(179, 32, 42, 0.12);
+  --cell-text-on-accent: #fbf6ea;
+  --radius: 0;
+  --radius-sm: 0;
+  --shadow: 0 0 0 3px #fbf6ea, 0 0 0 4px rgba(20, 33, 61, 0.55), 0 12px 30px rgba(60, 40, 10, 0.18);
+  --glow-text: none;
+  --glow-box: 0 0 0 2px #fbf6ea, 0 0 0 3px rgba(20, 33, 61, 0.4);
+  --glow-box-strong: 0 0 0 2px #fbf6ea, 0 0 0 4px #b8892b;
+  --glow-soft: none;
+  --glow-inset: inset 4px 0 0 0 var(--accent);
+  --glow-cell: 0px;
+  --glow-tier: 0px;
+  --font-ui: 'Josefin Sans', system-ui, sans-serif;
+  --font-display: 'Cinzel', Georgia, serif;
+  --font-hero: 'Cinzel', Georgia, serif;
+  --font-brand: 'Cinzel', Georgia, serif;
+  --font-size: 17px;
+  --heading-transform: uppercase;
+  --heading-spacing: 0.2em;
+  --heading-variant: normal;
+  --h1-transform: uppercase;
+  --h1-spacing: 0.08em;
+  --brand-color: #14213d;
+  --theme-swatch: linear-gradient(135deg, #f4ecd8 0 40%, #14213d 40% 58%, #a4161a 58% 78%, #b8892b 78%);
+  --game-bg-top: #f4ecd8;
+  --game-bg-bottom: #e6d8b8;
+  --game-horizon: rgba(184, 137, 43, 0.22);
+  --game-lane: rgba(255, 253, 246, 0.75);
+  --game-lane-border: rgba(20, 33, 61, 0.6);
+  --game-hit-line: #14213d;
+  --game-note-text: #fbf6ea;
+  --game-accent-ring: #b8892b;
+  --game-glow: 0;
+}
+
+/* Lounge: soft and subtle — midnight blue, amber and smoke, frosted glass panels and calm drifting light. */
+:root[data-theme='lounge'] {
+  color-scheme: dark;
+  --bg: #0a1022;
+  --bg-image:
+    radial-gradient(ellipse 50% 40% at 80% 0%, rgba(227, 168, 87, 0.18), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 15% 105%, rgba(90, 60, 45, 0.35), transparent 70%),
+    linear-gradient(180deg, #0a1022 0%, #101830 60%, #161624 100%);
+  --bg-motion:
+    radial-gradient(ellipse 40% 30% at 35% 35%, rgba(227, 168, 87, 0.13), transparent 70%),
+    radial-gradient(ellipse 45% 32% at 68% 66%, rgba(142, 146, 156, 0.12), transparent 70%);
+  --panel: rgba(22, 30, 54, 0.55);
+  --panel-raised: rgba(36, 44, 72, 0.6);
+  --panel-border: rgba(255, 255, 255, 0.1);
+  --border: rgba(255, 255, 255, 0.09);
+  --text: #f0e8dc;
+  --muted: #9a9ca8;
+  --accent: #e3a857;
+  --accent-2: #b9a6d8;
+  --accent-contrast: #0a1022;
+  --primary-bg: linear-gradient(180deg, #ebb86e 0%, #c98d3e 100%);
+  --primary-bg-hover: linear-gradient(180deg, #f2c584 0%, #d69a48 100%);
+  --input-bg: rgba(6, 10, 22, 0.45);
+  --button-bg: rgba(40, 48, 78, 0.5);
+  --perfect: #94cfa6;
+  --good: #e3c26f;
+  --miss: #e06a6a;
+  --tier-a: #b9a6d8;
+  --hand-l: #8fb0e8;
+  --hand-r: #e3a857;
+  --hand-l-accent: #cbdaf6;
+  --hand-r-accent: #f5d6a8;
+  --hand-l-soft: rgba(143, 176, 232, 0.16);
+  --hand-r-soft: rgba(227, 168, 87, 0.18);
+  --cell-text-on-accent: #0a1022;
+  --radius: 18px;
+  --radius-sm: 12px;
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 20px 50px rgba(0, 0, 0, 0.45);
+  --glow-text: 0 0 20px rgba(227, 168, 87, 0.3);
+  --glow-box: 0 6px 18px rgba(0, 0, 0, 0.35);
+  --glow-box-strong: 0 0 22px rgba(227, 168, 87, 0.45);
+  --glow-soft: 0 4px 14px rgba(0, 0, 0, 0.3);
+  --glow-inset: inset 6px 0 14px -8px var(--accent);
+  --glow-cell: 6px;
+  --glow-tier: 16px;
+  --font-ui: 'Quicksand', system-ui, sans-serif;
+  --font-display: 'Playfair Display', Georgia, serif;
+  --font-hero: 'Playfair Display', Georgia, serif;
+  --font-brand: 'Pacifico', 'Playfair Display', serif;
+  --font-size: 16px;
+  --heading-transform: none;
+  --heading-spacing: 0.06em;
+  --heading-variant: small-caps;
+  --h1-transform: none;
+  --h1-spacing: 0.01em;
+  --brand-color: #e3a857;
+  --theme-swatch: linear-gradient(135deg, #0a1022 0 45%, #e3a857 45% 70%, #3a2a22 70%);
+  --game-bg-top: #0a1022;
+  --game-bg-bottom: #171a2c;
+  --game-horizon: rgba(227, 168, 87, 0.16);
+  --game-lane: rgba(16, 22, 42, 0.7);
+  --game-lane-border: rgba(255, 255, 255, 0.14);
+  --game-hit-line: #f0e8dc;
+  --game-note-text: #0a1022;
+  --game-accent-ring: #e3c26f;
+  --game-glow: 8;
+}
+
+/* Techno: warehouse at 4 a.m. — black concrete, strobe grid, acid green and cyan lasers. */
 :root[data-theme='techno'] {
   color-scheme: dark;
   --bg: #060708;
@@ -746,8 +1106,9 @@ body::after {
   position: sticky;
   top: 0;
   z-index: 10;
+  /* Four areas: logo, navigation, level (centered in the free space), details. */
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto auto 1fr auto;
   align-items: center;
   gap: 32px;
   padding: 14px 40px;
@@ -757,9 +1118,12 @@ body::after {
 }
 
 .brand {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
 }
 
 .brand-mark {
@@ -771,6 +1135,7 @@ body::after {
   box-shadow: var(--glow-box);
 }
 
+:root[data-theme='atelier'] .brand-mark,
 :root[data-theme='jazz'] .brand-mark {
   border-radius: 0;
   transform: rotate(45deg);
@@ -797,6 +1162,30 @@ body::after {
 }
 
 :root[data-theme='pop'] .brand-name {
+  font-size: 28px;
+}
+
+:root[data-theme='jungle'] .brand-name {
+  font-size: 30px;
+  font-weight: 700;
+}
+
+:root[data-theme='studio'] .brand-name {
+  font-size: 30px;
+}
+
+:root[data-theme='neon'] .brand-name {
+  font-size: 28px;
+}
+
+:root[data-theme='atelier'] .brand-name {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+:root[data-theme='lounge'] .brand-name {
   font-size: 28px;
 }
 
@@ -849,9 +1238,12 @@ body::after {
   font-size: 18px;
 }
 
+/* Small tag line under the logo text, so the header stays on one row. */
 .brand-tag {
+  grid-column: 2;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 10px;
+  line-height: 1;
   letter-spacing: var(--heading-spacing);
   text-transform: var(--heading-transform);
   font-variant: var(--heading-variant);
@@ -887,6 +1279,11 @@ body::after {
   border-radius: 0;
 }
 
+.header-level {
+  display: flex;
+  justify-content: center;
+}
+
 .header-tools {
   display: flex;
   align-items: center;
@@ -912,6 +1309,46 @@ body::after {
 
 .volume-control input[type='range'] {
   width: 72px;
+}
+
+/* Header volume menu: the master slider; the other channels drop down below it on hover or focus. */
+.volume-menu {
+  position: relative;
+}
+
+.volume-menu-panel {
+  position: absolute;
+  top: 100%;
+  left: -12px;
+  z-index: 20;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px;
+  /* Panel colors are translucent; the page color underneath keeps the content behind from showing
+     through (a backdrop blur does not work inside the header, which blurs itself). */
+  background: linear-gradient(var(--panel-raised), var(--panel-raised)), var(--bg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* Bridges the gap to the master slider, so the pointer can move down without the menu closing. */
+.volume-menu-panel::before {
+  content: '';
+  position: absolute;
+  inset: -9px 0 auto;
+  height: 9px;
+}
+
+.volume-menu:hover .volume-menu-panel,
+.volume-menu:focus-within .volume-menu-panel {
+  display: flex;
+}
+
+.volume-menu .volume-control input[type='range'] {
+  width: 96px;
 }
 
 .theme-select {
@@ -1743,14 +2180,18 @@ input.bpm-input {
 :root[data-theme='pop'] .challenge-icon-bolt,
 :root[data-theme='jazz'] .challenge-icon-bolt,
 :root[data-theme='psychedelic'] .challenge-icon-bolt,
-:root[data-theme='reggae'] .challenge-icon-bolt {
+:root[data-theme='reggae'] .challenge-icon-bolt,
+:root[data-theme='jungle'] .challenge-icon-bolt,
+:root[data-theme='lounge'] .challenge-icon-bolt {
   display: none;
 }
 
 :root[data-theme='pop'] .challenge-icon-star,
 :root[data-theme='jazz'] .challenge-icon-star,
 :root[data-theme='psychedelic'] .challenge-icon-star,
-:root[data-theme='reggae'] .challenge-icon-star {
+:root[data-theme='reggae'] .challenge-icon-star,
+:root[data-theme='jungle'] .challenge-icon-star,
+:root[data-theme='lounge'] .challenge-icon-star {
   display: block;
 }
 
@@ -2424,10 +2865,49 @@ input.bpm-input {
 
 /* ---------- Narrower windows ---------- */
 
-@media (max-width: 1500px) {
+/* Compact header: smaller menu, tighter letter spacing and gaps, so brand, menu and
+   tools still fit on one row in the widest themes. */
+@media (max-width: 1880px) {
+  .app-header {
+    gap: 16px;
+    padding: 14px 24px;
+  }
+
+  .app-nav .nav-item {
+    font-size: 13px;
+    padding: 8px 10px;
+    letter-spacing: 0.06em;
+  }
+
   .header-tools {
+    gap: 10px;
+  }
+
+  .profile-option {
+    padding: 5px 10px;
+  }
+
+  .profile-name,
+  .volume-control {
+    letter-spacing: 0.06em;
+  }
+}
+
+/* Too narrow for one row: logo, navigation and details stay on top, the level moves to a second row. */
+@media (max-width: 1360px) {
+  .app-header {
+    grid-template-columns: auto 1fr auto;
+    row-gap: 12px;
+  }
+
+  .app-nav {
+    justify-content: flex-start;
+  }
+
+  .header-level {
     grid-column: 1 / -1;
-    justify-content: space-between;
+    grid-row: 2;
+    justify-content: flex-start;
   }
 }
 
@@ -2438,10 +2918,10 @@ input.bpm-input {
     gap: 12px;
   }
 
+  /* Logo and details on top, then the level, then the navigation. */
   .app-nav {
     grid-column: 1 / -1;
-    grid-row: 2;
-    justify-content: flex-start;
+    grid-row: 3;
   }
 
   .brand-tag {
@@ -2449,10 +2929,8 @@ input.bpm-input {
   }
 
   .header-tools {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    flex-wrap: wrap;
-    justify-content: space-between;
+    grid-column: 2;
+    grid-row: 1;
     gap: 12px;
   }
 
@@ -2511,12 +2989,23 @@ input.bpm-input {
     letter-spacing: 0.06em;
   }
 
-  .header-tools .volume-controls {
+  /* Stacked: logo, level, details, navigation. */
+  .header-level {
+    grid-row: 2;
+  }
+
+  .header-level .profile-switch {
     width: 100%;
   }
 
-  .header-tools .profile-switch {
-    width: 100%;
+  .header-tools {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-content: space-between;
+  }
+
+  .app-nav {
+    grid-row: 4;
   }
 
   .profile-option {
@@ -2537,18 +3026,8 @@ input.bpm-input {
     gap: 0;
   }
 
-  .volume-controls {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 10px;
-  }
-
   .volume-control {
     letter-spacing: 0.04em;
-  }
-
-  .volume-control input[type='range'] {
-    width: 100%;
   }
 
   .app-main {

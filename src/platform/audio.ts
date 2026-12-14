@@ -112,7 +112,7 @@ export class AudioEngine implements IAudioEngine {
   private echoIn: GainNode | null = null;
   private echoDelays: DelayNode[] = [];
   private drone: Drone | null = null;
-  private theme: ThemeId = 'techno';
+  private theme: ThemeId = 'studio';
   /** Rendered sounds per theme, built on first use. */
   private themeBuffers: Partial<Record<ThemeId, { noise?: AudioBuffer; tone?: AudioBuffer; pluck: AudioBuffer }>> = {};
   private previewGain: GainNode | null = null;

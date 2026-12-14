@@ -6,25 +6,29 @@ import { loadTheme, saveTheme } from '../platform/storage';
 
 export type { ThemeId };
 
-// One theme per music genre.
+// One theme per family of genres. The old genre themes stay selectable, listed last.
 export const THEMES: ReadonlyArray<{ id: ThemeId; label: string }> = [
-  { id: 'techno', label: 'Techno' },
-  { id: 'metal', label: 'Metal' },
-  { id: 'pop', label: 'Dark Pop' },
-  { id: 'jazz', label: 'Jazz' },
-  { id: 'psychedelic', label: 'Psychedelic' },
-  { id: 'synthwave', label: 'Synthwave' },
-  { id: 'reggae', label: 'Reggae' },
-  { id: 'punk', label: 'Punk' },
-  { id: 'chiptune', label: 'Chiptune' },
+  { id: 'jungle', label: 'Jungle' },
+  { id: 'studio', label: 'Studio' },
+  { id: 'neon', label: 'Neon' },
+  { id: 'atelier', label: 'Atelier' },
+  { id: 'lounge', label: 'Lounge' },
+  { id: 'techno', label: 'Old · Techno' },
+  { id: 'metal', label: 'Old · Metal' },
+  { id: 'pop', label: 'Old · Dark Pop' },
+  { id: 'jazz', label: 'Old · Jazz' },
+  { id: 'psychedelic', label: 'Old · Psychedelic' },
+  { id: 'synthwave', label: 'Old · Synthwave' },
+  { id: 'reggae', label: 'Old · Reggae' },
+  { id: 'punk', label: 'Old · Punk' },
+  { id: 'chiptune', label: 'Old · Chiptune' },
 ];
 
-const DEFAULT_THEME: ThemeId = 'techno';
+const DEFAULT_THEME: ThemeId = 'studio';
 
 /** Themes that were replaced, mapped to their closest successor so a stored choice survives. */
 const LEGACY_THEMES: Record<string, ThemeId> = {
   vice: 'techno',
-  atelier: 'jazz',
   acoustic: 'jazz',
   indie: 'pop',
 };

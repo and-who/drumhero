@@ -1,4 +1,5 @@
 import { validateComposedSong } from '../core/composedSong';
+import { DEFAULT_SONGS } from '../core/defaultSongs';
 import {
   DEFAULT_SETTINGS,
   type ComposedSong,
@@ -18,7 +19,8 @@ const DB_NAME = 'drumhero';
 // v3: adds `songs` (levels generated from audio files) and `songAudio` (their audio, as Blobs).
 // v4: adds `composedSongs` (songs built from rudiments and custom patterns).
 // v5: drops `songs` and `songAudio` and the runs of imported songs (the song import is gone).
-const DB_VERSION = 5;
+// v6: adds the example songs (core/defaultSongs.ts) once; edits and deletions are kept afterwards.
+const DB_VERSION = 6;
 const SETTINGS = 'settings';
 const RUNS = 'runs';
 const PATTERNS = 'patterns';
@@ -51,7 +53,7 @@ function openDb(): Promise<IDBDatabase> {
   if (!dbPromise) {
     dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open(DB_NAME, DB_VERSION);
-      r.onupgradeneeded = () => {
+      r.onupgradeneeded = (e) => {
         const db = r.result;
         if (!db.objectStoreNames.contains(SETTINGS)) db.createObjectStore(SETTINGS);
         if (!db.objectStoreNames.contains(RUNS)) {
@@ -70,6 +72,10 @@ function openDb(): Promise<IDBDatabase> {
           };
         }
         if (db.objectStoreNames.contains(OLD_SONG_AUDIO)) db.deleteObjectStore(OLD_SONG_AUDIO);
+        if (e.oldVersion < 6) {
+          const songs = r.transaction!.objectStore(COMPOSED_SONGS);
+          for (const song of DEFAULT_SONGS) songs.put(song);
+        }
       };
       r.onsuccess = () => {
         const db = r.result;

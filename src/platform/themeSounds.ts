@@ -118,6 +118,140 @@ const SAW_DRONE: DroneSpec['voices'] = [
 ];
 
 export const THEME_SOUNDS: Record<ThemeId, ThemeSound> = {
+  jungle: {
+    // Open conga: a round, low body with a short palm slap and a little room.
+    drum: {
+      noise: { filter: 'bandpass', freq: 2500, q: 1, decay: 0.006, gain: 0.2 },
+      tone: { from: 260, to: 210, decay: 0.09, gain: 0.4, partials: [1, 1.5] },
+      reverb: 0.15,
+    },
+    // Warm, soft chord of sines and triangles.
+    drone: {
+      voices: [
+        { type: 'triangle', gain: 0.1 },
+        { type: 'sine', gain: 0.08 },
+        { type: 'triangle', gain: 0.05 },
+        { type: 'sine', gain: 0.025 },
+      ],
+      detuneCents: 5,
+      filter: { closed: 200, open: 1800, q: 0.8, lfoHz: 0.08, lfoDepth: 80 },
+    },
+    // Marimba: wooden bar, the fourth partial dies fast.
+    pluck: {
+      kind: 'bell', freq: E4, seconds: 1.5,
+      partials: [
+        { ratio: 1, gain: 1, decay: 0.6 },
+        { ratio: 4, gain: 0.3, decay: 0.08 },
+        { ratio: 10, gain: 0.06, decay: 0.03 },
+      ],
+      gain: 0.32, dry: 0.6,
+    },
+    // Wooden flute.
+    third: { type: 'triangle', gain: 0.035, detuneCents: 3, vibrato: { hz: 4.5, cents: 14 }, cutoff: 1800, dry: 0.45 },
+  },
+  studio: {
+    // Acoustic snare in a dry studio room.
+    drum: {
+      noise: { filter: 'bandpass', freq: 1900, q: 0.9, decay: 0.04, gain: 0.45 },
+      tone: { from: 240, to: 190, decay: 0.04, gain: 0.3 },
+      reverb: 0.12,
+    },
+    // Guitar through a slightly overdriven tube amp.
+    drone: {
+      voices: [
+        { type: 'sawtooth', gain: 0.08 },
+        { type: 'triangle', gain: 0.06 },
+        { type: 'sawtooth', gain: 0.04 },
+        { type: 'sine', gain: 0.025 },
+      ],
+      detuneCents: 8,
+      filter: { closed: 250, open: 2400, q: 0.9, lfoHz: 0.08, lfoDepth: 100 },
+      drive: 3,
+    },
+    // Electric guitar, a little crunchy.
+    pluck: { kind: 'string', freq: E4 / 2, seconds: 2, t60: 1.2, damping: 0.5, drive: 2, gain: 0.32, dry: 0.6 },
+    // Organ stop with a slow rotary speaker.
+    third: { type: 'triangle', gain: 0.03, detuneCents: 4, vibrato: { hz: 6, cents: 6 }, cutoff: 2200, dry: 0.5 },
+  },
+  neon: {
+    // Drum machine clap.
+    drum: { noise: { filter: 'bandpass', freq: 1200, q: 1.4, decay: 0.02, gain: 0.5, bursts: 3 }, reverb: 0.15 },
+    // Resonant saw synth with a sweeping filter.
+    drone: { voices: SAW_DRONE, detuneCents: 16, filter: { closed: 120, open: 2600, q: 7, lfoHz: 0.3, lfoDepth: 350 } },
+    // Synth pluck jumping an octave, into a delay.
+    pluck: {
+      kind: 'synth', freq: E4, seconds: 2, wave: 'saw', cutoff: 4000, cutoffEnd: 400, resonance: 0.7, decay: 0.18,
+      notes: [1, 2], step: 0.12,
+      echo: { delay: 0.25, feedback: 0.4, taps: 4 },
+      gain: 0.25, dry: 0.5,
+    },
+    // Detuned square pad.
+    third: { type: 'square', gain: 0.02, detuneCents: 12, vibrato: { hz: 0.4, cents: 5 }, cutoff: 1800, dry: 0.4 },
+  },
+  atelier: {
+    // Piccolo snare: high, tight, crisp snares, in a concert hall.
+    drum: {
+      noise: { filter: 'bandpass', freq: 4200, q: 1.1, decay: 0.018, gain: 0.45 },
+      tone: { from: 520, to: 440, decay: 0.02, gain: 0.25 },
+      reverb: 0.25,
+    },
+    // Brass section.
+    drone: {
+      voices: [
+        { type: 'sawtooth', gain: 0.07 },
+        { type: 'sawtooth', gain: 0.05 },
+        { type: 'triangle', gain: 0.05 },
+        { type: 'sine', gain: 0.02 },
+      ],
+      detuneCents: 6,
+      filter: { closed: 180, open: 2000, q: 1.2, lfoHz: 0.05, lfoDepth: 60 },
+    },
+    // Glockenspiel with a metallic, cymbal-like shimmer.
+    pluck: {
+      kind: 'bell', freq: E4 * 2, seconds: 3,
+      partials: [
+        { ratio: 1, gain: 1, decay: 1 },
+        { ratio: 2.76, gain: 0.5, decay: 0.6 },
+        { ratio: 5.4, gain: 0.25, decay: 0.3 },
+        { ratio: 8.9, gain: 0.12, decay: 0.12 },
+      ],
+      gain: 0.22, dry: 0.4,
+    },
+    // French horn.
+    third: { type: 'sawtooth', gain: 0.02, detuneCents: 5, vibrato: { hz: 4.8, cents: 7 }, cutoff: 1300, dry: 0.4 },
+  },
+  lounge: {
+    // Brush swish with a faint rim click.
+    drum: {
+      noise: { filter: 'bandpass', freq: 4500, q: 0.5, decay: 0.07, gain: 0.3, attack: 0.02 },
+      tone: { from: 600, to: 560, decay: 0.01, gain: 0.06 },
+      reverb: 0.2,
+    },
+    // Soft Rhodes chord.
+    drone: {
+      voices: [
+        { type: 'sine', gain: 0.11 },
+        { type: 'sine', gain: 0.07 },
+        { type: 'triangle', gain: 0.06 },
+        { type: 'sine', gain: 0.02 },
+      ],
+      detuneCents: 5,
+      filter: { closed: 250, open: 2000, q: 0.6, lfoHz: 0.08, lfoDepth: 50 },
+    },
+    // Vibraphone with a slow motor.
+    pluck: {
+      kind: 'bell', freq: E4, seconds: 3.5,
+      partials: [
+        { ratio: 1, gain: 1, decay: 2 },
+        { ratio: 4, gain: 0.2, decay: 0.4 },
+        { ratio: 10, gain: 0.05, decay: 0.1 },
+      ],
+      tremolo: 3.5,
+      gain: 0.3, dry: 0.4,
+    },
+    // Muted trumpet, soft and close.
+    third: { type: 'sine', gain: 0.035, detuneCents: 6, vibrato: { hz: 4, cents: 8 }, cutoff: 2500, dry: 0.35 },
+  },
   techno: {
     // Short, dry 909-like rim click.
     drum: {

@@ -44,7 +44,7 @@ import { ResultView } from './ResultView';
 import { SettingsView } from './SettingsView';
 import { SongBuilderView } from './SongBuilderView';
 import { StartView } from './StartView';
-import { VolumeControls } from './VolumeControls';
+import { VolumeMenu } from './VolumeControls';
 import { THEMES, applyTheme, initialTheme, type ThemeId } from './theme';
 import { useViewHistory } from './viewHistory';
 import './styles.css';
@@ -471,9 +471,11 @@ export function App() {
             </button>
           ))}
         </nav>
-        <div className="header-tools">
+        <div className="header-level">
           <ProfileSwitch profile={settings.profile} books={books} onChange={changeProfile} />
-          <VolumeControls volumes={settings.volumes} onChange={changeVolumes} />
+        </div>
+        <div className="header-tools">
+          <VolumeMenu volumes={settings.volumes} onChange={changeVolumes} />
           <label className="theme-select">
             <span className="theme-swatch" aria-hidden />
             <select
